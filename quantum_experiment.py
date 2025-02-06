@@ -1,0 +1,206 @@
+from sklearn.svm import SVC
+from sklearn.metrics import confusion_matrix
+import numpy as np
+from tools import get_confusion_matrix_filename, get_accuracy_filename
+
+from qiskit import QuantumCircuit
+from qiskit.circuit import ParameterVector
+from cuquantum import *
+from itertools import combinations,product
+from multiprocessing import Pool
+import cupy as cp
+
+path_2_export_confusion_matrices = 'results/confusion_matrices/'
+path_2_export_kernel_matrices = 'results/kernel_matrices/'
+path_2_export_accuracies = 'results/accuracies/'
+
+#------------------------------------------
+class quantum_experiment:
+    #here
+    def __init__(self, data, class_1, class_2, ns, kernel='precomputed', method='quantum', C=-1):
+        self.path_2_export_confusion_matrices = 'results/confusion_matrices/'
+        self.path_2_export_kernel_matrices = 'results/kernel_matrices/'
+        self.path_2_export_accuracies = 'results/accuracies/'
+
+        self.class_1 = class_1
+        self.class_2 = class_2
+        self.n_range = ns
+
+        self.data = data
+        self.n_folds = len(data)
+        self.n_max = data[0]['X_train'].shape[1]
+        self.m = data[0]['X_train'].shape[0]
+
+        self.kernel = kernel
+        self.method = method
+        self.clf = self.initialize_classifier(kernel=kernel, C=C)
+
+
+    def initialize_classifier(self, kernel='precomputed', C=-1):
+        if(C==-1):
+            clf = SVC(kernel=kernel)
+            return(clf)
+        else:
+            clf = SVC(kernel=kernel, C=C)
+            return(clf)
+        
+    def make_bsp(n_dim):
+        param = ParameterVector("p",n_dim)
+        bsp_qc = QuantumCircuit(n_dim)
+        bsp_qc.h(list(range(n_dim)))
+        i = 0
+        for q in range(n_dim):
+            bsp_qc.rz(param.params[q],[q])
+            bsp_qc.ry(param.params[q],[q])
+        for q in range(n_dim-1):
+            bsp_qc.cx(0+i, 1+i)
+            i+=1
+        for q in range(n_dim):
+            bsp_qc.rz(param.params[q],[q])
+        return bsp_qc
+        
+    def build_qsvm_qc(bsp_qc,n_dim,y_t,x_t):
+        qc_1 = bsp_qc.assign_parameters(y_t).to_gate()
+        qc_2 = bsp_qc.assign_parameters(x_t).inverse().to_gate()
+        kernel_qc = QuantumCircuit(n_dim)
+        kernel_qc.append(qc_1,list(range(n_dim)))
+        kernel_qc.append(qc_2,list(range(n_dim)))
+        return kernel_qc
+    
+    def renew_operand(n_dim,oper_tmp,y_t,x_t):
+        oper = oper_tmp.copy()
+        n_zg, n_zy_g = [], []
+        for d1 in y_t:
+            z_g  = np.array([[np.exp(-1j*0.5*d1),0],[0,np.exp(1j*0.5*d1)]])
+            n_zg.append(z_g)
+            y_g  = np.array([[np.cos(d1/2),-np.sin(d1/2)],[np.sin(d1/2),np.cos(d1/2)]])
+            n_zy_g.append(z_g)
+            n_zy_g.append(y_g)
+        oper[n_dim*2:n_dim*4] = cp.array(n_zy_g)
+        oper[n_dim*5-1:n_dim*6-1] = cp.array(n_zg)
+        n_zgd, n_zy_gd = [], []
+        for d2 in x_t[::-1]:       
+            z_gd  = np.array([[np.exp(1j*0.5*d2),0],[0,np.exp(-1j*0.5*d2)]])
+            n_zgd.append(z_gd)  
+            y_gd  = np.array([[np.cos(d2/2),np.sin(d2/2)],[-np.sin(d2/2),np.cos(d2/2)]])
+            n_zy_gd.append(y_gd)
+            n_zy_gd.append(z_gd)
+        oper[n_dim*6-1:n_dim*7-1] = cp.array(n_zgd)
+        oper[n_dim*8-2:n_dim*10-2] = cp.array(n_zy_gd)
+        return oper
+    
+    def data_to_operand(self, n_dim,operand_tmp,data1,data2,indices_list):
+        operand_list = []
+        for i1, i2 in indices_list:
+            n_op = self.renew_operand(n_dim,operand_tmp,data1[i1-1],data2[i2-1])
+            operand_list.append(n_op) 
+        return operand_list
+
+    def kernel_matrix_tnsm(y_t, x_t, exp, opers, indices_list, options, mode=None):
+        """
+        Calculate the kernel matrix using tensor network contraction accelerated by cuQuantum.
+
+        Args:
+            y_t (numpy.ndarray): The first set of input data.
+            x_t (numpy.ndarray): The second set of input data.
+            exp (str): The tensor network expression.
+            opers (list): List of tensors.
+            indices_list (list): List of index pairs for kernel matrix calculation.
+            options (class): Options specified by cuquantum.NetworkOptions for the tensor network.
+            mode (str, optional): If 'train', the function will make the kernel matrix symmetric and add a diagonal of ones.
+
+        Returns:
+            np.ndarray: The computed kernel matrix.
+        """
+        
+        kernel_matrix = np.zeros((len(y_t),len(x_t)))
+        i, oper = -1, opers[0]
+        with Network(exp, *oper, options=options) as tn:
+            tn.contract_path()
+            for i1, i2 in indices_list:
+                i += 1
+                tn.reset_operands(*opers[i])
+                amp_tn = abs(tn.contract()) ** 2
+                kernel_matrix[i1-1][i2-1] = np.round(amp_tn,8)
+            tn.free()
+        if mode == 'train':
+            kernel_matrix = kernel_matrix + kernel_matrix.T+np.diag(np.ones((len(x_t))))
+            
+        return kernel_matrix
+
+    def compute_kernel_matrices(self, n_dim, data_train, data_test):
+        bsp_qc = self.make_bsp(n_dim)
+
+        indices_list_train = list(combinations(range(1, len(data_train) + 1), 2))  # Index pairs list of training data for kernel matrix calculation.
+        indices_list_test  = list(product(range(1, len(data_test) + 1),range(1, len(data_train) + 1)))  # Index pairs list of testing data for kernel matrix calculation
+
+        circuit = self.build_qsvm_qc(bsp_qc,n_dim, data_train[0], data_train[0])
+        converter = CircuitToEinsum(circuit, dtype='complex128', backend='cupy')
+        a = str(0).zfill(n_dim)
+        exp, oper = converter.amplitude(a)
+
+        operand_train = self.data_to_operand(n_dim,oper,data_train,data_train,indices_list_train)
+        operand_test  = self.data_to_operand(n_dim,oper,data_test,data_train,indices_list_test)
+        #print("The total number of the operands:", int(len(operand_train) + len(operand_test)))
+        oper = operand_train[0]
+        options = NetworkOptions(blocking="auto")
+        network = Network(exp, *oper,options=options)
+        path, info = network.contract_path()
+
+        # Compute the kernel matrix for training and testing data
+        self.tnsm_kernel_matrix_train = self.kernel_matrix_tnsm(data_train, data_train, exp, operand_train, indices_list_train, options, mode='train')
+        self.tnsm_kernel_matrix_test  = self.kernel_matrix_tnsm(data_test, data_train, exp, operand_test, indices_list_test, options, mode=None)
+
+
+    def perform_classification(self, info=True):
+        folds_accs_train = np.zeros((self.n_range.shape[0],self.n_folds+1))
+        folds_accs_train[:,0] = self.n_range
+        folds_accs_test = np.zeros((self.n_range.shape[0],self.n_folds+1))
+        folds_accs_test[:,0] = self.n_range
+        for fold_id in range(self.n_folds):
+            if(info): print('FOLD: ', fold_id+1, ' of ', self.n_folds)
+            acc_train = []
+            acc_test = []
+            for n in self.n_range:
+                X_train = self.data[fold_id]['X_train'][:,:n]
+                X_test = self.data[fold_id]['X_test'][:,:n]
+                y_train = self.data[fold_id]['Y_train']
+                y_test = self.data[fold_id]['Y_test']
+
+                # -------------Kernels-------------
+                self.compute_kernel_matrices(n_dim=n, data_train=X_train, data_test=X_test)
+                #Export train kernel matrix
+                #Export test kernel matrix
+                # --------------Train--------------
+                self.clf.fit(self.tnsm_kernel_matrix_train, y_train)
+                y_train_pred = self.clf.predict(self.tnsm_kernel_matrix_train)
+                acc_train.append(self.clf.score(self.tnsm_kernel_matrix_train, y_train))
+                self.confusion_matrix_train = confusion_matrix(y_train, y_train_pred)
+                # --------------Test--------------
+                y_test_pred = self.clf.predict(self.tnsm_kernel_matrix_test)
+                acc_test.append(self.clf.score(self.tnsm_kernel_matrix_test, y_test))
+                #print('Test acc: ', acc_test[-1])
+                self.confusion_matrix_test = confusion_matrix(y_test, y_test_pred)
+                # -------------Export-------------
+                self.export_confusion_matrix(method=self.method, fold_id=fold_id, n=n, is_train=True)
+                self.export_confusion_matrix(method=self.method, fold_id=fold_id, n=n, is_train=False)
+            folds_accs_train[:,fold_id+1] = np.array(acc_train)
+            folds_accs_test[:,fold_id+1] = np.array(acc_test)
+        self.folds_accs_train = folds_accs_train
+        self.folds_accs_test = folds_accs_test
+        self.export_accuracies(is_train=True)
+        self.export_accuracies(is_train=False)
+
+    def export_confusion_matrix(self, method, fold_id, n, is_train=True, path_2_export_confusion_matrices=path_2_export_confusion_matrices):
+        if(is_train):
+            cm = self.confusion_matrix_train
+        else:
+            cm = self.confusion_matrix_train
+        np.save(path_2_export_confusion_matrices+get_confusion_matrix_filename(method=method, fold_id=fold_id, n=n, is_train=is_train, class_1=self.class_1, class_2=self.class_2),cm)
+
+    def export_accuracies(self, is_train=True, path_2_export_accuracies=path_2_export_accuracies):
+        if(is_train):
+            accs = self.folds_accs_train
+        else:
+            accs = self.folds_accs_test
+        np.save(path_2_export_accuracies+get_accuracy_filename(method=self.method, is_train=is_train, class_1=self.class_1, class_2=self.class_2),accs)
