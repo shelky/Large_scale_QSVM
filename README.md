@@ -1,1 +1,1 @@
-# Large_scale_QSVM
+# Large scale QSVM in remote sensing
