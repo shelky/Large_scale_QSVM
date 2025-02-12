@@ -1,3 +1,5 @@
+print("Starting imports")
+
 import numpy as np
 import cupy as cp
 import pandas as pd
@@ -12,22 +14,27 @@ from sklearn.preprocessing import StandardScaler, MinMaxScaler
 from sklearn.datasets import load_digits, fetch_openml
 from sklearn.model_selection import GridSearchCV
 from qiskit.circuit.library import PauliFeatureMap, ZFeatureMap, ZZFeatureMap
-from qiskit import QuantumCircuit, transpile, Aer
+from qiskit import QuantumCircuit, transpile
 from qiskit.circuit import ParameterVector
 from cuquantum import *
-import time
-import cupy as cp
-from cupy.cuda.runtime import getDeviceCount
 from mpi4py import MPI
 
+print('Starting script...')
+try:
+    print('Checking CUDA environment...')
+    num_gpus = cp.cuda.runtime.getDeviceCount()
+    print('Available GPUs:', num_gpus)
+except cp.cuda.runtime.CUDARuntimeError as e:
+    print('CUDA error:', e)
+    raise
 root = 0
 comm = MPI.COMM_WORLD
 rank, size = comm.Get_rank(), comm.Get_size()
-device_id = 6
+device_id = 0
 cp.cuda.Device(device_id).use()
 print(device_id)
 
-mnist = fetch_openml('mnist_784')
+mnist = fetch_openml('mnist_784', cache=True)
 X = mnist.data.to_numpy()
 Y = mnist.target.to_numpy().astype(int)
 class_list = [7,9]
