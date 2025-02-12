@@ -11,7 +11,6 @@ from itertools import combinations,product
 from multiprocessing import Pool
 import cupy as cp
 
-
 path_2_export_confusion_matrices = 'results/confusion_matrices/'
 path_2_export_kernel_matrices = 'results/kernel_matrices/'
 path_2_export_accuracies = 'results/accuracies/'
