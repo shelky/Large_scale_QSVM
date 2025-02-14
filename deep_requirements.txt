@@ -1,0 +1,5 @@
+numpy
+opt-einsum
+qiskit[visualization]==1.2.4
+qiskit-aer==0.15.1
+qiskit-aer-gpu==0.15.1

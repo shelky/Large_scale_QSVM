@@ -2,7 +2,7 @@ import os
 from sklearn.svm import SVC
 from sklearn.metrics import confusion_matrix
 import numpy as np
-from tools import get_confusion_matrix_filename, get_accuracy_filename
+from tools import *
 
 path_2_export_confusion_matrices = 'results/confusion_matrices/'
 path_2_export_kernel_matrices = 'results/kernel_matrices/'
@@ -70,8 +70,8 @@ class classical_experiment:
                 #print('Test acc: ', acc_test[-1])
                 self.confusion_matrix_test = confusion_matrix(y_test, y_test_pred)
                 # -------------Export-------------
-                self.export_kernel_matrix(method=self.method, fold_id=fold_id, n=n, is_train=True)
-                self.export_kernel_matrix(method=self.method, fold_id=fold_id, n=n, is_train=False)
+                self.export_kernel_matrices(method=self.method, fold_id=fold_id, n=n, is_train=True)
+                self.export_kernel_matrices(method=self.method, fold_id=fold_id, n=n, is_train=False)
                 self.export_confusion_matrix(method=self.method, fold_id=fold_id, n=n, is_train=True)
                 self.export_confusion_matrix(method=self.method, fold_id=fold_id, n=n, is_train=False)
             folds_accs_train[:,fold_id+1] = np.array(acc_train)
@@ -98,7 +98,7 @@ class classical_experiment:
     def export_kernel_matrices(self, method, fold_id, n, is_train, path_2_export_kernel_matrices=path_2_export_kernel_matrices):
         self.create_directories()
         if(is_train):
-            km = self.tnsm_kernel_matrix_train
+            km = self.kernel_matrix_train
         else:
-            km = self.tnsm_kernel_matrix_test
+            km = self.kernel_matrix_test
         np.save(path_2_export_kernel_matrices+get_kernel_matrix_filename(method=method, fold_id=fold_id, n=n, is_train=is_train, class_1=self.class_1, class_2=self.class_2),km)

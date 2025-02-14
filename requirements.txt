@@ -1,4 +1,3 @@
-<<<<<<< HEAD
 numpy
 seaborn
 scikit-learn
@@ -9,11 +8,3 @@ qiskit-aer-gpu==0.15.1
 cuquantum==24.08.0.2 
 cuquantum-python==24.08.0.2 
 mpi4py
-=======
-cupy==13.3.0
-cuquantum==24.11.0
-numpy==2.2.2
-qiskit==1.3.2
-scikit_learn==1.6.1
-scipy==1.15.1
->>>>>>> origin/amer
