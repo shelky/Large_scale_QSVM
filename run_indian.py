@@ -53,9 +53,6 @@ scalings = [0.1, 0.5, 1.0, 2.0, 5.0]
 class_1 = 3
 class_2 = 10
 folds=5
-single_fold = True
-scaled = True
-
 
 # Set paths
 path_2_export_confusion_matrices = 'results/indian/confusion_matrices/'
@@ -70,12 +67,6 @@ data = pines.get_dataset()
 # Print length of X_train, X_test, Y_train, Y_test
 for i in range(folds):
     print(len(data[i]['X_train']), len(data[i]['X_test']), len(data[i]['Y_train']), len(data[i]['Y_test']))
-
-if single_fold:
-    data = [data[0]]
-
-if scaled:
-    data = scale_data(data, scalings)
 
 #-------------------------------------------
 # Run the classical experiment
