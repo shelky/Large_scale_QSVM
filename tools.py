@@ -17,10 +17,13 @@ def get_accuracy_filename(method, is_train, class_1, class_2, class_digits=2):
     filename = method + stage + format_number(class_1, digits=class_digits) + '_' + format_number(class_2, digits=class_digits) + '.npy'
     return(filename)
 
-def get_kernel_matrix_filename(method, fold_id, n, is_train, class_1, class_2, n_digits=3, class_digits=2):
+def get_kernel_matrix_filename(method, fold_id, n, is_train, class_1, class_2, bandwidth_a, bandwidth_alpha, n_digits=3, class_digits=2):
     if(is_train):
         stage = '_train_'
     else:
         stage = '_test_'
-    filename = 'kernel_' + method + stage + 'f' + str(int(fold_id)) + '_' + format_number(n, digits=n_digits) + '_' + format_number(class_1, digits=class_digits) + '_' + format_number(class_2, digits=class_digits) + '.npy'
+    filename = 'kernel_' + method + stage + 'f' + str(int(fold_id)) + '_n' + format_number(n, digits=n_digits) + '_' + format_number(class_1, digits=class_digits) + '_' + format_number(class_2, digits=class_digits) 
+    if method = 'quantum':
+        filename += '_a' + str(bandwidth_a) + '_alpha' + str(bandwidth_alpha)
+    filename += '.npy'
     return(filename)
