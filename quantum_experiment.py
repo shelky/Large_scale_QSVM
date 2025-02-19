@@ -157,7 +157,7 @@ class quantum_experiment:
         self.tnsm_kernel_matrix_test  = self.kernel_matrix_tnsm(data_test, data_train, exp, operand_test, indices_list_test, options, mode=None)
 
 
-    def perform_classification(self, info=True):
+    def perform_classification(self, bandwidth_a=1., bandwidth_alpha=0., info=True):
         folds_accs_train = np.zeros((self.n_range.shape[0],self.n_folds+1))
         folds_accs_train[:,0] = self.n_range
         folds_accs_test = np.zeros((self.n_range.shape[0],self.n_folds+1))
@@ -172,6 +172,11 @@ class quantum_experiment:
                 y_train = self.data[fold_id]['Y_train']
                 y_test = self.data[fold_id]['Y_test']
 
+                # ------------Bandwidth-------------
+                # We rescale the data with a factor c, x -> c*x. c factor depends on the number of qubits, c = a*n^{-\alpha}
+                c = bandwidth_a*np.power(float(n),-bandwidth_alpha)
+                X_train = c*X_train
+                X_test = c*X_test
                 # -------------Kernels-------------
                 self.compute_kernel_matrices(n_dim=n, data_train=X_train, data_test=X_test)
                 self.export_kernel_matrices(method=self.method, fold_id=fold_id, n=n, is_train=True)
