@@ -16,10 +16,12 @@ from qiskit import QuantumCircuit, transpile
 from qiskit.circuit import ParameterVector
 from cuquantum import *
 from mpi4py import MPI
+import copy
 
 from prepare_indian import prepare_indian_pines
 from classical_experiment import classical_experiment
 from quantum_experiment import quantum_experiment
+from tools import *
 
 # Check CUDA environment
 try:
@@ -46,10 +48,14 @@ else:
 
 # Set the list of qubits which we analyze
 #n_range = np.arange(2,200+1,1)
-n_range = np.array([2,3,4,5,10,20,30,50,75,100]) #smaller range for tests
+n_range = np.array([2,3,5,10,20,30,50,75,100]) #smaller range for tests
+scalings = [0.1, 0.5, 1.0, 2.0, 5.0]
 class_1 = 3
 class_2 = 10
 folds=5
+single_fold = True
+scaled = True
+
 
 # Set paths
 path_2_export_confusion_matrices = 'results/indian/confusion_matrices/'
@@ -64,6 +70,12 @@ data = pines.get_dataset()
 # Print length of X_train, X_test, Y_train, Y_test
 for i in range(folds):
     print(len(data[i]['X_train']), len(data[i]['X_test']), len(data[i]['Y_train']), len(data[i]['Y_test']))
+
+if single_fold:
+    data = [data[0]]
+
+if scaled:
+    data = scale_data(data, scalings)
 
 #-------------------------------------------
 # Run the classical experiment
@@ -88,7 +100,7 @@ plt.close()
 
 #-------------------------------------------
 # Run the quantum experiment
-if(False):
+if(True):
     print('Running quantum experiment...')
     exp_q = quantum_experiment(data=data, class_1=class_1, class_2=class_2, ns=n_range)
     exp_q.perform_classification()

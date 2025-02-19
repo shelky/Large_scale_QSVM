@@ -5,7 +5,7 @@
 #SBATCH --account=sdlrs
 #SBATCH --output=output/jobs/job_%j.out
 #SBATCH --error=output/jobs/job_%j.err
-#SBATCH --time=00:15:00
+#SBATCH --time=02:00:00
 
 # configure node and process count on DEEP
 #SBATCH --partition=dp-dam
@@ -21,8 +21,8 @@ ml Stages/2024
 ml GCC/12.3.0
 ml OpenMPI/4.1.5
 ml CUDA/12
-ml cuQuantum/23.10.0.6
-ml cuQuantum-Python/23.10.0 
+#ml cuQuantum/23.10.0.6
+#ml cuQuantum-Python/23.10.0 
 ml mpi4py/3.1.4
 ml scikit-learn/1.3.1
 
@@ -37,15 +37,10 @@ export LD_LIBRARY_PATH=$MPI_HOME/lib:$LD_LIBRARY_PATH
 # Activate the virtual environment
 python -m venv .deep_cutn
 source .deep_cutn/bin/activate
-pip install -r deep_requirements.txt
-# Uninstall cupy, since cupy-cuda12x conflicts.
-pip uninstall -y cupy
 
-# Check available partitions
-#scontrol show partition
+# Install required libraries (uncomment the first time)
+#pip install -r deep_requirements.txt
 
 # Run your Python script
-#srun --partition=dp-dam uv run benchmark/banchmark_qsvm_tnsm.py
-#srun --partition=dp-dam uv run run_indian.py
-#srun --partition=dp-dam uv run run_indian_mpi.py
+#srun --partition=dp-dam python run_indian_mpi.py
 srun --partition=dp-dam python run_indian.py
