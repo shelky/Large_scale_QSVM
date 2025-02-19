@@ -10,3 +10,6 @@ __pycache__/
 
 # Ignore compiled Cython files
 *.so
+
+# Ignore numerical results
+results/kernel_matrices/
