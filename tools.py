@@ -23,7 +23,7 @@ def get_kernel_matrix_filename(method, fold_id, n, is_train, class_1, class_2, b
     else:
         stage = '_test_'
     filename = 'kernel_' + method + stage + 'f' + str(int(fold_id)) + '_n' + format_number(n, digits=n_digits) + '_' + format_number(class_1, digits=class_digits) + '_' + format_number(class_2, digits=class_digits) 
-    if method = 'quantum':
+    if method == 'quantum':
         filename += '_a' + str(bandwidth_a) + '_alpha' + str(bandwidth_alpha)
     filename += '.npy'
     return(filename)

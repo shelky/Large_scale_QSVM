@@ -49,10 +49,12 @@ else:
 # Set the list of qubits which we analyze
 #n_range = np.arange(2,200+1,1)
 n_range = np.array([2,3,5,10,20,30,50,75,100]) #smaller range for tests
-scalings = [0.1, 0.5, 1.0, 2.0, 5.0]
+bandwidth_a = [1]
+bandwidth_alpha = [0]
 class_1 = 3
 class_2 = 10
 folds=5
+selected_folds = 1
 
 # Set paths
 path_2_export_confusion_matrices = 'results/indian/confusion_matrices/'
@@ -68,20 +70,22 @@ data = pines.get_dataset()
 for i in range(folds):
     print(len(data[i]['X_train']), len(data[i]['X_test']), len(data[i]['Y_train']), len(data[i]['Y_test']))
 
+data = data[:selected_folds]
+
 #-------------------------------------------
 # Run the classical experiment
 exp_cl = classical_experiment(data=data, class_1=class_1, class_2=class_2, ns=n_range)
 exp_cl.perform_classification()
 
-# Plot the results
-for i in range(folds):
+# Plot the results, to be done in Jupyter later on
+for i in range(selected_folds):
     plt.scatter(exp_cl.folds_accs_train[:,0], exp_cl.folds_accs_train[:,i+1], marker='.')
 plt.title('RBF - train acc')
 plt.xlabel('n')
 plt.savefig(f'output/figures/rbf_train_acc_fraction_{fraction}.png')
 plt.ylabel('Train Acc')
 plt.close()
-for i in range(folds):
+for i in range(selected_folds):
     plt.scatter(exp_cl.folds_accs_test[:,0], exp_cl.folds_accs_test[:,i+1], marker='.')
 plt.title('RBF - test acc')
 plt.xlabel('n')
@@ -92,24 +96,25 @@ plt.close()
 #-------------------------------------------
 # Run the quantum experiment
 if(True):
-    print('Running quantum experiment...')
-    exp_q = quantum_experiment(data=data, class_1=class_1, class_2=class_2, ns=n_range)
-    exp_q.perform_classification()
+    for a, alpha in product(bandwidth_a, bandwidth_alpha):
+        print('Running quantum experiment for a =', a, 'and alpha =', alpha)
+        exp_q = quantum_experiment(data=data, class_1=class_1, class_2=class_2, ns=n_range)
+        exp_q.perform_classification(a, alpha)
 
-    # Plot the results
-    for i in range(folds):
-        plt.scatter(exp_q.folds_accs_train[:,0], exp_q.folds_accs_train[:,i+1], marker='.')
+        # Plot the results
+        for i in range(selected_folds):
+            plt.scatter(exp_q.folds_accs_train[:,0], exp_q.folds_accs_train[:,i+1], marker='.')
 
-    # Give a title for the scatter plot
-    plt.title('Quantum - train acc')
-    plt.xlabel('n')
-    plt.ylabel('Train Acc')
-    plt.savefig(f'output/figures/quantum_train_acc_fraction_{fraction}.png')
-    plt.close()
-    for i in range(folds):
-        plt.scatter(exp_q.folds_accs_test[:,0], exp_q.folds_accs_test[:,i+1], marker='.')
-    plt.title('Quantum - test acc')
-    plt.xlabel('n')
-    plt.ylabel('Test Acc')
-    plt.savefig(f'output/figures/quantum_test_acc_fraction_{fraction}.png')
-    plt.close()
+        # Give a title for the scatter plot
+        plt.title(f'Quantum - train acc, fraction_{fraction}_a_{a}_alpha_{alpha}')
+        plt.xlabel('n')
+        plt.ylabel('Train Acc')
+        plt.savefig(f'output/figures/quantum_train_acc_fraction_{fraction}_a_{a}_alpha_{alpha}.png')
+        plt.close()
+        for i in range(selected_folds):
+            plt.scatter(exp_q.folds_accs_test[:,0], exp_q.folds_accs_test[:,i+1], marker='.')
+        plt.title(f'Quantum - test acc, fraction_{fraction}_a_{a}_alpha_{alpha}')
+        plt.xlabel('n')
+        plt.ylabel('Test Acc')
+        plt.savefig(f'output/figures/quantum_test_acc_fraction_{fraction}_a_{a}_alpha_{alpha}.png')
+        plt.close()
