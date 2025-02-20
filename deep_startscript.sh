@@ -5,7 +5,7 @@
 #SBATCH --account=sdlrs
 #SBATCH --output=output/jobs/job_%j.out
 #SBATCH --error=output/jobs/job_%j.err
-#SBATCH --time=02:00:00
+#SBATCH --time=04:00:00
 
 # configure node and process count on DEEP
 #SBATCH --partition=dp-dam
@@ -39,7 +39,7 @@ python -m venv .deep_cutn
 source .deep_cutn/bin/activate
 
 # Install required libraries (uncomment the first time)
-#pip install -r deep_requirements.txt
+pip install -r deep_requirements.txt
 
 # Run your Python script
 #srun --partition=dp-dam python run_indian_mpi.py

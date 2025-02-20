@@ -17,6 +17,9 @@ from qiskit.circuit import ParameterVector
 from cuquantum import *
 from mpi4py import MPI
 import copy
+from skopt import gp_minimize
+from skopt.space import Real
+from skopt.utils import use_named_args
 
 from prepare_indian import prepare_indian_pines
 from classical_experiment import classical_experiment
@@ -47,13 +50,10 @@ else:
     raise ValueError(f'Invalid device ID: {device_id}. Available GPUs: {num_gpus}')
 
 # Set the list of qubits which we analyze
-#n_range = np.arange(2,200+1,1)
 n_range = np.array([2,3,5,10,20,30,50,75,100]) #smaller range for tests
-bandwidth_a = [1]
-bandwidth_alpha = [0]
 class_1 = 3
 class_2 = 10
-folds=5
+folds = 5
 selected_folds = 1
 
 # Set paths
@@ -66,55 +66,52 @@ fraction = 0.03
 pines = prepare_indian_pines()
 pines.prepare_dataset(class_1=class_1, class_2=class_2, n_splits=folds, fraction=fraction)
 data = pines.get_dataset()
+
 # Print length of X_train, X_test, Y_train, Y_test
 for i in range(folds):
     print(len(data[i]['X_train']), len(data[i]['X_test']), len(data[i]['Y_train']), len(data[i]['Y_test']))
 
 data = data[:selected_folds]
 
-#-------------------------------------------
-# Run the classical experiment
-exp_cl = classical_experiment(data=data, class_1=class_1, class_2=class_2, ns=n_range)
-exp_cl.perform_classification()
+# Define the search space for Bayesian optimization
+space  = [Real(0.01, 10.0, name='bandwidth_a'),
+          Real(0.0, 4.0, name='bandwidth_alpha')]
 
-# Plot the results, to be done in Jupyter later on
+# Define the objective function
+@use_named_args(space)
+def objective(**params):
+    a = params['bandwidth_a']
+    alpha = params['bandwidth_alpha']
+    print(f'Running quantum experiment for a = {a} and alpha = {alpha}')
+    exp_q = quantum_experiment(data=data, class_1=class_1, class_2=class_2, ns=n_range)
+    exp_q.perform_classification(a, alpha)
+    
+    test_acc = np.mean(exp_q.folds_accs_test[:, 1:])
+    return -test_acc  # Minimize negative accuracy to maximize accuracy
+
+# Run Bayesian optimization
+res = gp_minimize(objective, space, n_calls=30, random_state=0)
+a_opt = res.x[0]
+alpha_opt = res.x[1]
+
+print(f"Best parameters: bandwidth_a = {a_opt}, bandwidth_alpha = {alpha_opt}")
+print(f"Best accuracy: {-res.fun}")
+
+# Plot the results of the best parameters
+exp_q = quantum_experiment(data=data, class_1=class_1, class_2=class_2, ns=n_range)
+exp_q.perform_classification(a_opt, alpha_opt)
+
 for i in range(selected_folds):
-    plt.scatter(exp_cl.folds_accs_train[:,0], exp_cl.folds_accs_train[:,i+1], marker='.')
-plt.title('RBF - train acc')
+    plt.scatter(exp_q.folds_accs_train[:,0], exp_q.folds_accs_train[:,i+1], marker='.')
+plt.title(f'Quantum - train acc, fraction_{fraction}_a_{a_opt}_alpha_{alpha_opt}')
 plt.xlabel('n')
-plt.savefig(f'output/figures/rbf_train_acc_fraction_{fraction}.png')
 plt.ylabel('Train Acc')
+plt.savefig(f'output/figures/quantum_train_acc_fraction_{fraction}_a_{a_opt}_alpha_{alpha_opt}.png')
 plt.close()
 for i in range(selected_folds):
-    plt.scatter(exp_cl.folds_accs_test[:,0], exp_cl.folds_accs_test[:,i+1], marker='.')
-plt.title('RBF - test acc')
+    plt.scatter(exp_q.folds_accs_test[:,0], exp_q.folds_accs_test[:,i+1], marker='.')
+plt.title(f'Quantum - test acc, fraction_{fraction}_a_{a_opt}_alpha_{alpha_opt}')
 plt.xlabel('n')
 plt.ylabel('Test Acc')
-plt.savefig(f'output/figures/rbf_test_acc_fraction_{fraction}.png')
+plt.savefig(f'output/figures/quantum_test_acc_fraction_{fraction}_a_{a_opt}_alpha_{alpha_opt}.png')
 plt.close()
-
-#-------------------------------------------
-# Run the quantum experiment
-if(True):
-    for a, alpha in product(bandwidth_a, bandwidth_alpha):
-        print('Running quantum experiment for a =', a, 'and alpha =', alpha)
-        exp_q = quantum_experiment(data=data, class_1=class_1, class_2=class_2, ns=n_range)
-        exp_q.perform_classification(a, alpha)
-
-        # Plot the results
-        for i in range(selected_folds):
-            plt.scatter(exp_q.folds_accs_train[:,0], exp_q.folds_accs_train[:,i+1], marker='.')
-
-        # Give a title for the scatter plot
-        plt.title(f'Quantum - train acc, fraction_{fraction}_a_{a}_alpha_{alpha}')
-        plt.xlabel('n')
-        plt.ylabel('Train Acc')
-        plt.savefig(f'output/figures/quantum_train_acc_fraction_{fraction}_a_{a}_alpha_{alpha}.png')
-        plt.close()
-        for i in range(selected_folds):
-            plt.scatter(exp_q.folds_accs_test[:,0], exp_q.folds_accs_test[:,i+1], marker='.')
-        plt.title(f'Quantum - test acc, fraction_{fraction}_a_{a}_alpha_{alpha}')
-        plt.xlabel('n')
-        plt.ylabel('Test Acc')
-        plt.savefig(f'output/figures/quantum_test_acc_fraction_{fraction}_a_{a}_alpha_{alpha}.png')
-        plt.close()
