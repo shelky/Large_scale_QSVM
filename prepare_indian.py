@@ -1,5 +1,5 @@
 import numpy as np
-from sklearn.model_selection import KFold, StratifiedKFold
+from sklearn.model_selection import KFold, StratifiedKFold, train_test_split
 from sklearn.preprocessing import StandardScaler
 import scipy.io
 
@@ -120,16 +120,45 @@ class prepare_indian_pines:
         return(reduced_folds)
     
 class prepare_indian_pines_with_splits:
-    ###
-    def __init__(self, path: str = 'data/'):
-        self.Pines = scipy.io.loadmat(path+'indian_pines_corrected.mat')
-        self.Pines_gt = scipy.io.loadmat(path+'indian_pines_gt.mat')
-        self.X_raw = np.array(self.Pines['indian_pines_corrected'])
-        self.Y_raw = np.array(self.Pines_gt['indian_pines_gt'])
-        self.X_flat = self.X_raw.reshape(self.X_raw.shape[0]*self.X_raw.shape[1], self.X_raw.shape[2])
-        self.Y_flat = self.Y_raw.reshape(self.Y_raw.shape[0]*self.Y_raw.shape[1],)
+    def __init__(self, path: str = 'data/Indian Pines/indiana_fold_', fold_id_max=4):
+        self.path = path 
+        self.fold_id_max = fold_id_max
 
-    def prepare_classes(self, class_1: int, class_2: int):
+        self.tests = []
+        self.tests_gt = []
+        self.Xs_all = []
+        self.Ys_all = []
+        for fold_id in range(self.fold_id_max):
+            test = np.load(path+str(fold_id)+'/test.npy')
+            test = test.reshape((test.shape[0]*test.shape[1], test.shape[2]))
+            test_gt = np.load(path+str(fold_id)+'/test_gt.npy')
+            test_gt = test_gt.reshape((test_gt.shape[0]*test_gt.shape[1], ))
+            self.tests.append(test)
+            self.tests_gt.append(test_gt)
+            self.Xs_all.append(self.create_XY_all(fold_id=fold_id)[0])
+            self.Ys_all.append(self.create_XY_all(fold_id=fold_id)[1])
+        
+    def create_XY_all(self, fold_id):
+        fs = glob.glob(self.path+str(fold_id)+'/patch*')
+        fs = [f for f in fs if 'gt' not in f]
+        fs.sort()
+
+        patches = []
+        patches_gt = []
+        for f in fs:
+            patch = np.load(f)
+            patch = patch.reshape((patch.shape[0]*patch.shape[1],patch.shape[2]))
+            patch_gt = np.load(f.replace('.', '_gt.'))
+            patch_gt = patch_gt.reshape((patch_gt.shape[0]*patch_gt.shape[1],))
+            patches.append(patch)
+            patches_gt.append(patch_gt)
+
+        X_all = np.concatenate(patches)
+        Y_all = np.concatenate(patches_gt)
+
+        return(X_all, Y_all)
+
+    def prepare_classes_fold(self, class_1: int, class_2: int, fold_id: int):
         if(class_1 > 16 or class_2 > 16 or class_1 < 0 or class_2 < 0):
             print('ERROR: invalid class id')
             return
@@ -138,42 +167,59 @@ class prepare_indian_pines_with_splits:
             print('ERROR: choose different classes ids')
             return
         
-        self.image_mask_class_1 = (self.Y_raw == class_1)
-        self.image_mask_class_2 = (self.Y_raw == class_2)
+        image_mask_class_1 = (self.Ys_all[fold_id] == class_1)
+        image_mask_class_2 = (self.Ys_all[fold_id] == class_2)
 
-        self.X_1 = self.X_raw[self.image_mask_class_1]
+        X_1 = self.Xs_all[fold_id][image_mask_class_1]
         #self.Y_1 = self.Y_raw[self.image_mask_class_1]
-        self.Y_1 = np.zeros((self.X_1.shape[0],))
-        self.X_2 = self.X_raw[self.image_mask_class_2]
+        Y_1 = np.zeros((X_1.shape[0],))
+        X_2 = self.Xs_all[fold_id][image_mask_class_2]
         #self.Y_2 = self.Y_raw[self.image_mask_class_2]
-        self.Y_2 = np.ones((self.X_2.shape[0],))
+        Y_2 = np.ones((X_2.shape[0],))
+        return(X_1,Y_1,X_2,Y_2)
 
-    def prepare_n_fold_cv(self, n_splits=5, shuffle=True, random_state=None, fraction=1):
-        """Prepares n-fold stratified cross-validation with merged training and test sets."""
-       
-        # Select a fraction of the data for training and testing
-        n_samples_1 = int(self.X_1.shape[0] * fraction)
-        n_samples_2 = int(self.X_2.shape[0] * fraction)
-        self.X_1 = self.X_1[:n_samples_1]
-        self.X_2 = self.X_2[:n_samples_2]
-        self.Y_1 = self.Y_1[:n_samples_1]
-        self.Y_2 = self.Y_2[:n_samples_2]
+    def prepare_classes_test(self, class_1: int, class_2:int):
+        self.X_tests = []
+        self.Y_tests = []
+        for fold_id in range(self.fold_id_max):
+            gt_mask_1 = (self.tests_gt[fold_id] == class_1)
+            gt_mask_2 = (self.tests_gt[fold_id] == class_1)
+            X_1 = self.tests[fold_id][gt_mask_1]
+            X_2 = self.tests[fold_id][gt_mask_2]
+            self.X_tests.append(np.concatenate([X_1,X_2],axis=0))
+            self.Y_tests.append(np.concatenate([np.zeros((X_1.shape[0],)), np.ones((X_2.shape[0],))], axis=0))
 
-        # Concatenate all data and labels
-        X = np.concatenate([self.X_1, self.X_2], axis=0)
-        Y = np.concatenate([self.Y_1, self.Y_2], axis=0)
+    def prepare_classes(self, class_1: int, class_2: int):
+        self.Xs_1 = []
+        self.Xs_2 = []
+        self.Ys_1 = []
+        self.Ys_2 = []
+        for fold_id in range(self.fold_id_max):
+            self.Xs_1.append(self.prepare_classes_fold(class_1=class_1, class_2=class_2, fold_id=fold_id)[0])
+            self.Ys_1.append(self.prepare_classes_fold(class_1=class_1, class_2=class_2, fold_id=fold_id)[1])
+            self.Xs_2.append(self.prepare_classes_fold(class_1=class_1, class_2=class_2, fold_id=fold_id)[2])
+            self.Ys_2.append(self.prepare_classes_fold(class_1=class_1, class_2=class_2, fold_id=fold_id)[3])
 
-        skf = StratifiedKFold(n_splits=n_splits, shuffle=shuffle, random_state=random_state)
-
+    def prepare_folds(self, n_train=100, random_state=None):
         self.folds = []
-        for train_idx, test_idx in skf.split(X, Y):
-            X_train, X_test = X[train_idx], X[test_idx]
-            Y_train, Y_test = Y[train_idx], Y[test_idx]
-
+        for fold_id in range(self.fold_id_max):
+            X1 = self.Xs_1[fold_id]
+            X2 = self.Xs_2[fold_id]
+            Y1 = self.Ys_1[fold_id]
+            Y2 = self.Ys_2[fold_id]
+            X_tv = np.concatenate([X1,X2],axis=0)
+            Y_tv = np.concatenate([Y1,Y2], axis=0)
+            m = X_tv.shape[0]
+            if(n_train>=0.8*m):
+                X_train, X_val, y_train, y_val = train_test_split(X_tv, Y_tv, test_size=0.2,stratify=Y_tv, random_state=random_state)
+            else:
+                ratio = 1-n_train/m
+                X_train, X_val, y_train, y_val = train_test_split(X_tv, Y_tv, test_size=ratio,stratify=Y_tv, random_state=random_state)
             self.folds.append({
-                "X_train": X_train, "Y_train": Y_train,
-                "X_test": X_test, "Y_test": Y_test,
-            })
+                "X_train": X_train, "Y_train": y_train,
+                "X_val": X_val, "Y_val": y_val,
+                "X_test": self.X_tests[fold_id], "Y_test": self.Y_tests[fold_id]
+                })
 
     def order_columns_by_variance(self):
             """Orders the columns of X in descending order of variance."""
@@ -181,57 +227,49 @@ class prepare_indian_pines_with_splits:
             for fold in self.folds:
                 X_train = fold['X_train']
                 X_test = fold['X_test']
+                X_val = fold['X_val']
+                Y_val = fold['Y_val']
                 Y_train = fold['Y_train']
                 Y_test = fold['Y_test']
-                variances = np.var(X_train, axis=0)  # Compute variance of each column
+                variances = np.var(np.concatenate([X_train,X_val], axis=0), axis=0)  # Compute variance of each column
                 sorted_indices = np.argsort(variances)[::-1]  # Sort indices in descending order
                 X_train = X_train[:, sorted_indices]  # Reorder columns
+                X_val = X_val[:, sorted_indices]  # Reorder columns
                 X_test = X_test[:, sorted_indices]  # Reorder columns
                 ordered_folds.append({
                 "X_train": X_train, "Y_train": Y_train,
+                "X_val": X_val, "Y_val": Y_val,
                 "X_test": X_test, "Y_test": Y_test,
                 })
             self.folds = ordered_folds
                 
-
-
     def standardize(self):
         standardized_folds = []
         for fold in self.folds:
             scaler = StandardScaler()
             X_train = fold['X_train']
             Y_train = fold['Y_train']
+            X_val = fold['X_val']
+            Y_val = fold['Y_val']
             X_test = fold['X_test']
             Y_test = fold['Y_test']
 
             X_train = scaler.fit_transform(X_train)  # Fit on train, transform train
+            X_val = scaler.transform(X_val)  # Fit on train, transform train
             X_test = scaler.transform(X_test)  # Transform test using the same scaler
             standardized_folds.append({
                 "X_train": X_train, "Y_train": Y_train,
+                "X_val": X_val, "Y_val": Y_val,
                 "X_test": X_test, "Y_test": Y_test,
             })
         self.folds = standardized_folds
          
-    def prepare_dataset(self, class_1, class_2, n_splits=5, order=True, standardize=True, shuffle=True, random_state=None, fraction=1):
+    def prepare_dataset(self, class_1, class_2, n_train=100, order=True, standardize=True, random_state=None):
         self.prepare_classes(class_1=class_1, class_2=class_2)
-        self.prepare_n_fold_cv(n_splits=n_splits, shuffle=shuffle, random_state=random_state, fraction=fraction)
+        self.prepare_classes_test(class_1=class_1, class_2=class_2)
+        self.prepare_folds(n_train=n_train, random_state=random_state)
         if(order): self.order_columns_by_variance()
         if(standardize): self.standardize()
 
     def get_dataset(self):
         return(self.folds)
-    
-    def get_dataset_reduced_dim(self, n=5):
-        reduced_folds = []
-        for fold in self.folds:
-            scaler = StandardScaler()
-            X_train = fold['X_train']
-            Y_train = fold['Y_train']
-            X_test = fold['X_test']
-            Y_test = fold['Y_test']
-
-            reduced_folds.append({
-                "X_train": X_train[:,:n], "Y_train": Y_train,
-                "X_test": X_test[:,:n], "Y_test": Y_test,
-            })
-        return(reduced_folds)
