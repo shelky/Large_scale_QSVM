@@ -1,5 +1,5 @@
 import numpy as np
-from sklearn.model_selection import KFold, StratifiedKFold, train_test_split
+from sklearn.model_selection import KFold, StratifiedKFold, train_test_split, StratifiedShuffleSplit
 from sklearn.preprocessing import StandardScaler
 import scipy.io
 import glob
@@ -76,7 +76,6 @@ class prepare_indian_pines:
                 "X_test": X_test, "Y_test": Y_test,
                 })
             self.folds = ordered_folds
-                
 
 
     def standardize(self):
@@ -201,7 +200,7 @@ class prepare_indian_pines_with_splits:
             self.Xs_2.append(self.prepare_classes_fold(class_1=class_1, class_2=class_2, fold_id=fold_id)[2])
             self.Ys_2.append(self.prepare_classes_fold(class_1=class_1, class_2=class_2, fold_id=fold_id)[3])
 
-    def prepare_folds(self, n_train=100, random_state=None):
+    def prepare_folds(self, n_train=20, n_val=5, n_test=50, random_state=None):
         self.folds = []
         for fold_id in range(self.fold_id_max):
             X1 = self.Xs_1[fold_id]
@@ -211,16 +210,30 @@ class prepare_indian_pines_with_splits:
             X_tv = np.concatenate([X1,X2],axis=0)
             Y_tv = np.concatenate([Y1,Y2], axis=0)
             m = X_tv.shape[0]
+
+            # Train/Val split
             if(n_train<=0.8*m):
-                X_train, X_val, y_train, y_val = train_test_split(X_tv, Y_tv, test_size=0.2,stratify=Y_tv, random_state=random_state)
+                X_train, X_val, y_train, y_val = train_test_split(X_tv, Y_tv, train_size=n_train/m,test_size=n_val/m,stratify=Y_tv, random_state=random_state)
             else:
                 ratio = 1-n_train/m
                 X_train, X_val, y_train, y_val = train_test_split(X_tv, Y_tv, test_size=ratio,stratify=Y_tv, random_state=random_state)
+            
+            # Test split
+            test_fraction = n_test / self.X_tests[fold_id].shape[0]
+            if test_fraction > 1:
+                print('ERROR: too many test examples requested: ', n_test, ' (max ', self.X_tests[fold_id].shape[0], ')')
+                return
+            sss = StratifiedShuffleSplit(n_splits=1, test_size=test_fraction, random_state=random_state)
+
+            # Perform the split
+            for train_index, test_index in sss.split(self.X_tests[fold_id], self.Y_tests[fold_id]):
+                X_test = self.X_tests[fold_id][test_index]
+                y_test = self.Y_tests[fold_id][test_index]
             self.folds.append({
                 "X_train": X_train, "Y_train": y_train,
                 "X_val": X_val, "Y_val": y_val,
-                "X_test": self.X_tests[fold_id], "Y_test": self.Y_tests[fold_id]
-                })
+                "X_test": X_test, "Y_test": y_test
+            })
 
     def order_columns_by_variance(self):
             """Orders the columns of X in descending order of variance."""
@@ -265,10 +278,10 @@ class prepare_indian_pines_with_splits:
             })
         self.folds = standardized_folds
          
-    def prepare_dataset(self, class_1, class_2, n_train=100, order=True, standardize=True, random_state=None):
+    def prepare_dataset(self, class_1, class_2, n_train=20, n_val=5, n_test=50, order=True, standardize=True, random_state=None):
         self.prepare_classes(class_1=class_1, class_2=class_2)
         self.prepare_classes_test(class_1=class_1, class_2=class_2)
-        self.prepare_folds(n_train=n_train, random_state=random_state)
+        self.prepare_folds(n_train=n_train, n_val=n_val, n_test=n_test, random_state=random_state)
         if(order): self.order_columns_by_variance()
         if(standardize): self.standardize()
 

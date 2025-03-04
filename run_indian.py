@@ -63,12 +63,14 @@ path_2_export_kernel_matrices = 'results/indian/kernel_matrices/'
 path_2_export_accuracies = 'results/indian/accuracies/'
 
 # Prepare the dataset
-n_train = 100 
-#n_val = round(0.25*n_train)
-#n_test = 50
+n_train = 50 
+n_val = round(0.25*n_train)
+n_test = 100
 pines = prepare_indian_pines_with_splits()
-pines.prepare_dataset(class_1=class_1, class_2=class_2, n_train=n_train)
+pines.prepare_dataset(class_1=class_1, class_2=class_2, n_train=n_train, n_val=n_val, n_test=n_test)
 data = pines.get_dataset()
+
+print('Data prepared: n_train=', n_train, ', n_val=', n_val, ', n_test=', n_test)
 
 # Print length of X_train, X_test, Y_train, Y_test
 for i in range(folds):
@@ -93,7 +95,7 @@ def objective(**params):
     return -test_acc  # Minimize negative accuracy to maximize accuracy
 
 # Run Bayesian optimization
-res = gp_minimize(objective, space, n_calls=10, random_state=0)
+res = gp_minimize(objective, space, n_calls=40, random_state=0)
 a_opt = round(res.x[0], 2)
 alpha_opt = round(res.x[1], 2)
 
@@ -106,15 +108,15 @@ exp_q.perform_classification(a_opt, alpha_opt)
 
 for i in range(selected_folds):
     plt.scatter(exp_q.folds_accs_train[:,0], exp_q.folds_accs_train[:,i+1], marker='.')
-plt.title(f'Quantum - train acc, fraction_{fraction}_a_{a_opt}_alpha_{alpha_opt}')
+plt.title(f'Quantum - train acc, _{n_train}_{n_val}_{n_test}_a_{a_opt}_alpha_{alpha_opt}')
 plt.xlabel('n')
 plt.ylabel('Train Acc')
-plt.savefig(f'output/figures/quantum_train_acc_fraction_{fraction}_a_{a_opt}_alpha_{alpha_opt}.png')
+plt.savefig(f'output/figures/quantum_train_acc_{n_train}_{n_val}_{n_test}_a_{a_opt}_alpha_{alpha_opt}.png')
 plt.close()
 for i in range(selected_folds):
     plt.scatter(exp_q.folds_accs_test[:,0], exp_q.folds_accs_test[:,i+1], marker='.')
-plt.title(f'Quantum - test acc, fraction_{fraction}_a_{a_opt}_alpha_{alpha_opt}')
+plt.title(f'Quantum - test acc, {n_train}_{n_val}_{n_test}_a_{a_opt}_alpha_{alpha_opt}')
 plt.xlabel('n')
 plt.ylabel('Test Acc')
-plt.savefig(f'output/figures/quantum_test_acc_fraction_{fraction}_a_{a_opt}_alpha_{alpha_opt}.png')
+plt.savefig(f'output/figures/quantum_test_acc_{n_train}_{n_val}_{n_test}_a_{a_opt}_alpha_{alpha_opt}.png')
 plt.close()
