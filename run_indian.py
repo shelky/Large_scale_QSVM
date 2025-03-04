@@ -20,8 +20,9 @@ import copy
 from skopt import gp_minimize
 from skopt.space import Real
 from skopt.utils import use_named_args
+import pdb
 
-from prepare_indian import prepare_indian_pines
+from prepare_indian import *
 from classical_experiment import classical_experiment
 from quantum_experiment import quantum_experiment
 from tools import *
@@ -53,7 +54,7 @@ else:
 n_range = np.array([2,3,5,10,20,30,50,75,100]) #smaller range for tests
 class_1 = 3
 class_2 = 10
-folds = 5
+folds = 1
 selected_folds = 1
 
 # Set paths
@@ -62,14 +63,16 @@ path_2_export_kernel_matrices = 'results/indian/kernel_matrices/'
 path_2_export_accuracies = 'results/indian/accuracies/'
 
 # Prepare the dataset
-fraction = 0.03
-pines = prepare_indian_pines()
-pines.prepare_dataset(class_1=class_1, class_2=class_2, n_splits=folds, fraction=fraction)
+n_train = 100 
+#n_val = round(0.25*n_train)
+#n_test = 50
+pines = prepare_indian_pines_with_splits()
+pines.prepare_dataset(class_1=class_1, class_2=class_2, n_train=n_train)
 data = pines.get_dataset()
 
 # Print length of X_train, X_test, Y_train, Y_test
 for i in range(folds):
-    print(len(data[i]['X_train']), len(data[i]['X_test']), len(data[i]['Y_train']), len(data[i]['Y_test']))
+    print(len(data[i]['X_train']), len(data[i]['X_val']), len(data[i]['X_test']), len(data[i]['Y_train']), len(data[i]['Y_val']), len(data[i]['Y_test']))
 
 data = data[:selected_folds]
 
@@ -84,15 +87,15 @@ def objective(**params):
     alpha = params['bandwidth_alpha']
     print(f'Running quantum experiment for a = {a} and alpha = {alpha}')
     exp_q = quantum_experiment(data=data, class_1=class_1, class_2=class_2, ns=n_range)
-    exp_q.perform_classification(a, alpha)
+    exp_q.perform_classification(a, alpha, validation=True)
     
     test_acc = np.mean(exp_q.folds_accs_test[:, 1:])
     return -test_acc  # Minimize negative accuracy to maximize accuracy
 
 # Run Bayesian optimization
-res = gp_minimize(objective, space, n_calls=30, random_state=0)
-a_opt = res.x[0]
-alpha_opt = res.x[1]
+res = gp_minimize(objective, space, n_calls=10, random_state=0)
+a_opt = round(res.x[0], 2)
+alpha_opt = round(res.x[1], 2)
 
 print(f"Best parameters: bandwidth_a = {a_opt}, bandwidth_alpha = {alpha_opt}")
 print(f"Best accuracy: {-res.fun}")

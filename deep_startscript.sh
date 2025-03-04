@@ -39,7 +39,7 @@ python -m venv .deep_cutn
 source .deep_cutn/bin/activate
 
 # Install required libraries (uncomment the first time)
-pip install -r deep_requirements.txt
+#pip install -r deep_requirements.txt
 
 # Run your Python script
 #srun --partition=dp-dam python run_indian_mpi.py

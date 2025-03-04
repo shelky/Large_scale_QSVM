@@ -2,6 +2,7 @@ import numpy as np
 from sklearn.model_selection import KFold, StratifiedKFold, train_test_split
 from sklearn.preprocessing import StandardScaler
 import scipy.io
+import glob
 
 class prepare_indian_pines:
     def __init__(self, path: str = 'data/'):
@@ -210,7 +211,7 @@ class prepare_indian_pines_with_splits:
             X_tv = np.concatenate([X1,X2],axis=0)
             Y_tv = np.concatenate([Y1,Y2], axis=0)
             m = X_tv.shape[0]
-            if(n_train>=0.8*m):
+            if(n_train<=0.8*m):
                 X_train, X_val, y_train, y_val = train_test_split(X_tv, Y_tv, test_size=0.2,stratify=Y_tv, random_state=random_state)
             else:
                 ratio = 1-n_train/m
