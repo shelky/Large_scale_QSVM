@@ -63,9 +63,9 @@ path_2_export_kernel_matrices = 'results/indian/kernel_matrices/'
 path_2_export_accuracies = 'results/indian/accuracies/'
 
 # Prepare the dataset
-n_train = 50 
-n_val = round(0.25*n_train)
-n_test = 100
+n_train = 60 
+n_val = round(1*n_train)
+n_test = 200
 pines = prepare_indian_pines_with_splits()
 pines.prepare_dataset(class_1=class_1, class_2=class_2, n_train=n_train, n_val=n_val, n_test=n_test)
 data = pines.get_dataset()
@@ -78,8 +78,32 @@ for i in range(folds):
 
 data = data[:selected_folds]
 
+# Classical experiment
+
+exp_c = classical_experiment(data=data, class_1=class_1, class_2=class_2, ns=n_range)
+exp_c.perform_classification()
+
+for i in range(selected_folds):
+    plt.scatter(exp_c.folds_accs_train[:,0], exp_c.folds_accs_train[:,i+1], marker='.')
+plt.title(f'Classical - train acc, {n_train}_{n_val}_{n_test}')
+plt.xlabel('n')
+plt.ylabel('Train Acc')
+plt.savefig(f'output/figures/classical_train_acc_{n_train}_{n_val}_{n_test}.png')
+plt.close()
+for i in range(selected_folds):
+    plt.scatter(exp_c.folds_accs_test[:,0], exp_c.folds_accs_test[:,i+1], marker='.')
+plt.title(f'Classical - test acc, {n_train}_{n_val}_{n_test}')
+plt.xlabel('n')
+plt.ylabel('Test Acc')
+plt.savefig(f'output/figures/classical_test_acc_{n_train}_{n_val}_{n_test}.png')
+plt.close()
+
+pdb.set_trace()
+
+# Quantum experiment
+
 # Define the search space for Bayesian optimization
-space  = [Real(0.01, 10.0, name='bandwidth_a'),
+space  = [Real(0.01, 5.0, name='bandwidth_a'),
           Real(0.0, 4.0, name='bandwidth_alpha')]
 
 # Define the objective function
@@ -95,7 +119,7 @@ def objective(**params):
     return -test_acc  # Minimize negative accuracy to maximize accuracy
 
 # Run Bayesian optimization
-res = gp_minimize(objective, space, n_calls=40, random_state=0)
+res = gp_minimize(objective, space, n_calls=30, random_state=0)
 a_opt = round(res.x[0], 2)
 alpha_opt = round(res.x[1], 2)
 
