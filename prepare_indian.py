@@ -183,7 +183,7 @@ class prepare_indian_pines_with_splits:
         self.Y_tests = []
         for fold_id in range(self.fold_id_max):
             gt_mask_1 = (self.tests_gt[fold_id] == class_1)
-            gt_mask_2 = (self.tests_gt[fold_id] == class_1)
+            gt_mask_2 = (self.tests_gt[fold_id] == class_2)
             X_1 = self.tests[fold_id][gt_mask_1]
             X_2 = self.tests[fold_id][gt_mask_2]
             self.X_tests.append(np.concatenate([X_1,X_2],axis=0))
