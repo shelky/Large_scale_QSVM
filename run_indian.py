@@ -50,57 +50,65 @@ if device_id < num_gpus:
 else:
     raise ValueError(f'Invalid device ID: {device_id}. Available GPUs: {num_gpus}')
 
+random_state = 0
+
 # Set the list of qubits which we analyze
 n_range = np.array([2,3,5,10,20,30,50,75,100]) #smaller range for tests
+
+# Set experiment parameters
 class_1 = 3
 class_2 = 10
 folds = 1
 selected_folds = 1
+classical_kernel = 'rbf'
 
 # Set paths
 path_2_export_confusion_matrices = 'results/indian/confusion_matrices/'
 path_2_export_kernel_matrices = 'results/indian/kernel_matrices/'
 path_2_export_accuracies = 'results/indian/accuracies/'
+path_2_figures = 'output/figures/'
 
 # Prepare the dataset
-n_train = 60 
-n_val = round(1*n_train)
-n_test = 200
+n_train, n_val, n_test = 50, 12, 100
 pines = prepare_indian_pines_with_splits()
-pines.prepare_dataset(class_1=class_1, class_2=class_2, n_train=n_train, n_val=n_val, n_test=n_test)
+pines.prepare_dataset(class_1=class_1, class_2=class_2, n_train=n_train, n_val=n_val, n_test=n_test, random_state=random_state)
 data = pines.get_dataset()
+data_filename = f'indian_classes_{class_1}_{class_2}_dim_{n_train}_{n_val}_{n_test}_randomstate_{random_state}'
 
 print('Data prepared: n_train=', n_train, ', n_val=', n_val, ', n_test=', n_test)
 
-# Print length of X_train, X_test, Y_train, Y_test
 for i in range(folds):
     print(len(data[i]['X_train']), len(data[i]['X_val']), len(data[i]['X_test']), len(data[i]['Y_train']), len(data[i]['Y_val']), len(data[i]['Y_test']))
 
 data = data[:selected_folds]
 
-# Classical experiment
+############ Classical experiment ############
 
-exp_c = classical_experiment(data=data, class_1=class_1, class_2=class_2, ns=n_range)
+# Run experiment
+
+exp_c = classical_experiment(data=data, class_1=class_1, class_2=class_2, ns=n_range, kernel=classical_kernel)
 exp_c.perform_classification()
+
+# Plot the results
+
+classical_experiment_filename = f'classical_{classical_kernel}'
 
 for i in range(selected_folds):
     plt.scatter(exp_c.folds_accs_train[:,0], exp_c.folds_accs_train[:,i+1], marker='.')
-plt.title(f'Classical - train acc, {n_train}_{n_val}_{n_test}')
+plt.title(f'{classical_experiment_filename}_{data_filename}_train_acc')
 plt.xlabel('n')
 plt.ylabel('Train Acc')
-plt.savefig(f'output/figures/classical_train_acc_{n_train}_{n_val}_{n_test}.png')
+plt.savefig(f'{path_2_figures}{data_filename}_{classical_experiment_filename}_train_acc.png')
 plt.close()
 for i in range(selected_folds):
     plt.scatter(exp_c.folds_accs_test[:,0], exp_c.folds_accs_test[:,i+1], marker='.')
-plt.title(f'Classical - test acc, {n_train}_{n_val}_{n_test}')
+plt.title(f'{classical_experiment_filename}_{data_filename}_test_acc')
 plt.xlabel('n')
 plt.ylabel('Test Acc')
-plt.savefig(f'output/figures/classical_test_acc_{n_train}_{n_val}_{n_test}.png')
+plt.savefig(f'{path_2_figures}{data_filename}_{classical_experiment_filename}_test_acc.png')
 plt.close()
 
-pdb.set_trace()
-
-# Quantum experiment
+############ Quantum experiment ############
 
 # Define the search space for Bayesian optimization
 space  = [Real(0.01, 5.0, name='bandwidth_a'),
@@ -126,21 +134,23 @@ alpha_opt = round(res.x[1], 2)
 print(f"Best parameters: bandwidth_a = {a_opt}, bandwidth_alpha = {alpha_opt}")
 print(f"Best accuracy: {-res.fun}")
 
-# Plot the results of the best parameters
+# Extract and plot the results of the best parameters
 exp_q = quantum_experiment(data=data, class_1=class_1, class_2=class_2, ns=n_range)
 exp_q.perform_classification(a_opt, alpha_opt)
 
+quantum_experiment_filename = f'quantum_a_{a_opt}_alpha_{alpha_opt}'
+
 for i in range(selected_folds):
     plt.scatter(exp_q.folds_accs_train[:,0], exp_q.folds_accs_train[:,i+1], marker='.')
-plt.title(f'Quantum - train acc, _{n_train}_{n_val}_{n_test}_a_{a_opt}_alpha_{alpha_opt}')
+plt.title(f'{quantum_experiment_filename}_{data_filename}_train_acc')
 plt.xlabel('n')
 plt.ylabel('Train Acc')
-plt.savefig(f'output/figures/quantum_train_acc_{n_train}_{n_val}_{n_test}_a_{a_opt}_alpha_{alpha_opt}.png')
+plt.savefig(f'{path_2_figures}{data_filename}_{quantum_experiment_filename}_train_acc.png')
 plt.close()
 for i in range(selected_folds):
     plt.scatter(exp_q.folds_accs_test[:,0], exp_q.folds_accs_test[:,i+1], marker='.')
-plt.title(f'Quantum - test acc, {n_train}_{n_val}_{n_test}_a_{a_opt}_alpha_{alpha_opt}')
+plt.title(f'{quantum_experiment_filename}_{data_filename}_test_acc')
 plt.xlabel('n')
 plt.ylabel('Test Acc')
-plt.savefig(f'output/figures/quantum_test_acc_{n_train}_{n_val}_{n_test}_a_{a_opt}_alpha_{alpha_opt}.png')
+plt.savefig(f'{path_2_figures}{data_filename}_{quantum_experiment_filename}_test_acc.png')
 plt.close()
