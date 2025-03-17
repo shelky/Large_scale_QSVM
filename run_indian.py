@@ -56,16 +56,13 @@ random_state = 0
 n_range = np.array([2,3,5,10,20,30,50,75,100]) #smaller range for tests
 
 # Set experiment parameters
+dataset = 'indian'
 class_1 = 3
 class_2 = 10
-folds = 1
-selected_folds = 1
+selected_folds = 3
 classical_kernel = 'rbf'
 
 # Set paths
-path_2_export_confusion_matrices = 'results/indian/confusion_matrices/'
-path_2_export_kernel_matrices = 'results/indian/kernel_matrices/'
-path_2_export_accuracies = 'results/indian/accuracies/'
 path_2_figures = 'output/figures/'
 
 # Prepare the dataset
@@ -73,31 +70,53 @@ n_train, n_val, n_test = 50, 12, 100
 pines = prepare_indian_pines_with_splits()
 pines.prepare_dataset(class_1=class_1, class_2=class_2, n_train=n_train, n_val=n_val, n_test=n_test, random_state=random_state)
 data = pines.get_dataset()
-data_filename = f'indian_classes_{class_1}_{class_2}_dim_{n_train}_{n_val}_{n_test}_randomstate_{random_state}'
 
 print('Data prepared: n_train=', n_train, ', n_val=', n_val, ', n_test=', n_test)
 
-for i in range(folds):
+for i in range(selected_folds):
     print(len(data[i]['X_train']), len(data[i]['X_val']), len(data[i]['X_test']), len(data[i]['Y_train']), len(data[i]['Y_val']), len(data[i]['Y_test']))
 
 data = data[:selected_folds]
 
+data_filename = f'indian_classes_{class_1}_{class_2}_dim_{n_train}_{n_val}_{n_test}_randomstate_{random_state}'
+
 ############ Classical experiment ############
+
+# Define the search space for Bayesian optimization
+space  = [Real(0.01, 30.0, name='C')]
+# Define the objective function
+@use_named_args(space)
+def objective(**params):
+    C = params['C']
+    print(f'Running classical experiment for C = {C}')
+    exp_c = classical_experiment(data=data, class_1=class_1, class_2=class_2, ns=n_range, kernel=classical_kernel, C=C)
+    exp_c.perform_classification()
+    test_acc = np.mean(exp_c.folds_accs_test[:, 1:])
+    print(f'Average test accuracy: {test_acc}')
+    return -test_acc
+
+# Run Bayesian optimization
+res = gp_minimize(objective, space, n_calls=30, random_state=0)
+C_opt = round(res.x[0], 2)
+
+print(f"Best parameters: C = {C_opt}")
+print(f"Best accuracy: {-res.fun}")
 
 # Run experiment
 
-exp_c = classical_experiment(data=data, class_1=class_1, class_2=class_2, ns=n_range, kernel=classical_kernel)
+exp_c = classical_experiment(dataset=dataset, data=data, class_1=class_1, class_2=class_2, ns=n_range, kernel=classical_kernel)
 exp_c.perform_classification()
 
 # Plot the results
 
-classical_experiment_filename = f'classical_{classical_kernel}'
+classical_experiment_filename = f'classical_{classical_kernel}_C_{C_opt}'
 
 for i in range(selected_folds):
     plt.scatter(exp_c.folds_accs_train[:,0], exp_c.folds_accs_train[:,i+1], marker='.')
 plt.title(f'{classical_experiment_filename}_{data_filename}_train_acc')
 plt.xlabel('n')
 plt.ylabel('Train Acc')
+plt.legend()
 plt.savefig(f'{path_2_figures}{data_filename}_{classical_experiment_filename}_train_acc.png')
 plt.close()
 for i in range(selected_folds):
@@ -105,14 +124,17 @@ for i in range(selected_folds):
 plt.title(f'{classical_experiment_filename}_{data_filename}_test_acc')
 plt.xlabel('n')
 plt.ylabel('Test Acc')
+plt.legend()
 plt.savefig(f'{path_2_figures}{data_filename}_{classical_experiment_filename}_test_acc.png')
 plt.close()
+
+pdb.set_trace()
 
 ############ Quantum experiment ############
 
 # Define the search space for Bayesian optimization
 space  = [Real(0.01, 5.0, name='bandwidth_a'),
-          Real(0.0, 4.0, name='bandwidth_alpha')]
+        Real(0.0, 4.0, name='bandwidth_alpha')]
 
 # Define the objective function
 @use_named_args(space)
@@ -120,10 +142,11 @@ def objective(**params):
     a = params['bandwidth_a']
     alpha = params['bandwidth_alpha']
     print(f'Running quantum experiment for a = {a} and alpha = {alpha}')
-    exp_q = quantum_experiment(data=data, class_1=class_1, class_2=class_2, ns=n_range)
+    exp_q = quantum_experiment(dataset=dataset, data=data, class_1=class_1, class_2=class_2, ns=n_range)
     exp_q.perform_classification(a, alpha, validation=True)
     
     test_acc = np.mean(exp_q.folds_accs_test[:, 1:])
+    print(f'Average test accuracy: {test_acc}')
     return -test_acc  # Minimize negative accuracy to maximize accuracy
 
 # Run Bayesian optimization
@@ -134,9 +157,11 @@ alpha_opt = round(res.x[1], 2)
 print(f"Best parameters: bandwidth_a = {a_opt}, bandwidth_alpha = {alpha_opt}")
 print(f"Best accuracy: {-res.fun}")
 
-# Extract and plot the results of the best parameters
+# Run experiment
 exp_q = quantum_experiment(data=data, class_1=class_1, class_2=class_2, ns=n_range)
 exp_q.perform_classification(a_opt, alpha_opt)
+
+# Plot the results for the best parameters
 
 quantum_experiment_filename = f'quantum_a_{a_opt}_alpha_{alpha_opt}'
 

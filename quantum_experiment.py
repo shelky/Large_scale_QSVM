@@ -11,17 +11,14 @@ from itertools import combinations,product
 from multiprocessing import Pool
 import cupy as cp
 
-path_2_export_confusion_matrices = 'results/confusion_matrices/'
-path_2_export_kernel_matrices = 'results/kernel_matrices/'
-path_2_export_accuracies = 'results/accuracies/'
 
 #------------------------------------------
 class quantum_experiment:
     #here
-    def __init__(self, data, class_1, class_2, ns, kernel='precomputed', method='quantum', C=-1):
-        self.path_2_export_confusion_matrices = 'results/confusion_matrices/'
-        self.path_2_export_kernel_matrices = 'results/kernel_matrices/'
-        self.path_2_export_accuracies = 'results/accuracies/'
+    def __init__(self, dataset, data, class_1, class_2, ns, kernel='precomputed', method='quantum', C=-1):
+        self.path_2_export_confusion_matrices = f'results/{dataset}/confusion_matrices/'
+        self.path_2_export_kernel_matrices = f'results/{dataset}/kernel_matrices/'
+        self.path_2_export_accuracies = f'results/{dataset}/accuracies/'
 
         self.class_1 = class_1
         self.class_2 = class_2
@@ -183,8 +180,8 @@ class quantum_experiment:
                 X_test = c*X_test
                 # -------------Kernels-------------
                 self.compute_kernel_matrices(n_dim=n, data_train=X_train, data_test=X_test)
-                self.export_kernel_matrices(method=self.method, fold_id=fold_id, n=n, is_train=True)
-                self.export_kernel_matrices(method=self.method, fold_id=fold_id, n=n, is_train=False)
+                self.export_kernel_matrices(method=self.method, fold_id=fold_id, n=n, is_train=True, bandwidth_a=bandwidth_a, bandwidth_alpha=bandwidth_alpha)
+                self.export_kernel_matrices(method=self.method, fold_id=fold_id, n=n, is_train=False, bandwidth_a=bandwidth_a, bandwidth_alpha=bandwidth_alpha)
                 #Export test kernel matrix
                 # --------------Train--------------
                 self.clf.fit(self.tnsm_kernel_matrix_train, y_train)
@@ -206,25 +203,25 @@ class quantum_experiment:
         self.export_accuracies(is_train=True)
         self.export_accuracies(is_train=False)
 
-    def export_confusion_matrix(self, method, fold_id, n, is_train=True, path_2_export_confusion_matrices=path_2_export_confusion_matrices):
+    def export_confusion_matrix(self, method, fold_id, n, is_train=True):
         self.create_directories()
         if(is_train):
             cm = self.confusion_matrix_train
         else:
             cm = self.confusion_matrix_train
-        np.save(path_2_export_confusion_matrices+get_confusion_matrix_filename(method=method, fold_id=fold_id, n=n, is_train=is_train, class_1=self.class_1, class_2=self.class_2),cm)
+        np.save(self.path_2_export_confusion_matrices+get_confusion_matrix_filename(method=method, fold_id=fold_id, n=n, is_train=is_train, class_1=self.class_1, class_2=self.class_2),cm)
 
-    def export_accuracies(self, is_train=True, path_2_export_accuracies=path_2_export_accuracies):
+    def export_accuracies(self, is_train=True):
         if(is_train):
             accs = self.folds_accs_train
         else:
             accs = self.folds_accs_test
-        np.save(path_2_export_accuracies+get_accuracy_filename(method=self.method, is_train=is_train, class_1=self.class_1, class_2=self.class_2),accs)
+        np.save(self.path_2_export_accuracies+get_accuracy_filename(method=self.method, is_train=is_train, class_1=self.class_1, class_2=self.class_2),accs)
 
-    def export_kernel_matrices(self, method, fold_id, n, is_train, path_2_export_kernel_matrices=path_2_export_kernel_matrices):
+    def export_kernel_matrices(self, method, fold_id, n, is_train):
         self.create_directories()
         if(is_train):
             km = self.tnsm_kernel_matrix_train
         else:
             km = self.tnsm_kernel_matrix_test
-        np.save(path_2_export_kernel_matrices+get_kernel_matrix_filename(method=method, fold_id=fold_id, n=n, is_train=is_train, class_1=self.class_1, class_2=self.class_2),km)
+        np.save(self.path_2_export_kernel_matrices+get_kernel_matrix_filename(method=method, fold_id=fold_id, n=n, is_train=is_train, class_1=self.class_1, class_2=self.class_2),km)

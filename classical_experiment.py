@@ -4,16 +4,13 @@ from sklearn.metrics import confusion_matrix
 import numpy as np
 from tools import *
 
-path_2_export_confusion_matrices = 'results/confusion_matrices/'
-path_2_export_kernel_matrices = 'results/kernel_matrices/'
-path_2_export_accuracies = 'results/accuracies/'
-
 #------------------------------------------
 class classical_experiment:
-    def __init__(self, data, class_1, class_2, ns, kernel='rbf', C=-1):
-        self.path_2_export_confusion_matrices = 'results/confusion_matrices/'
-        self.path_2_export_kernel_matrices = 'results/kernel_matrices/'
-        self.path_2_export_accuracies = 'results/accuracies/'
+    def __init__(self, dataset, data, class_1, class_2, ns, kernel='rbf', C=-1):
+        self.dataset = dataset
+        self.path_2_export_confusion_matrices = f'results/{dataset}/confusion_matrices/'
+        self.path_2_export_kernel_matrices = f'results/{dataset}/kernel_matrices/'
+        self.path_2_export_accuracies = f'results/{dataset}/accuracies/'
 
         self.class_1 = class_1
         self.class_2 = class_2
@@ -23,6 +20,7 @@ class classical_experiment:
         self.n_folds = len(data)
         self.n_max = data[0]['X_train'].shape[1]
         self.m = data[0]['X_train'].shape[0]
+        self.C = C
 
         self.method = kernel
         self.clf = self.initialize_classifier(kernel=kernel, C=C)
@@ -81,24 +79,24 @@ class classical_experiment:
         self.export_accuracies(is_train=True)
         self.export_accuracies(is_train=False)
 
-    def export_confusion_matrix(self, method, fold_id, n, is_train=True, path_2_export_confusion_matrices=path_2_export_confusion_matrices):
+    def export_confusion_matrix(self, method, fold_id, n, is_train=True):
         if(is_train):
             cm = self.confusion_matrix_train
         else:
             cm = self.confusion_matrix_test
-        np.save(path_2_export_confusion_matrices+get_confusion_matrix_filename(method=method, fold_id=fold_id, n=n, is_train=is_train, class_1=self.class_1, class_2=self.class_2),cm)
+        np.save(self.path_2_export_confusion_matrices+get_confusion_matrix_filename(method=method, fold_id=fold_id, n=n, is_train=is_train, class_1=self.class_1, class_2=self.class_2),cm)
 
-    def export_accuracies(self, is_train=True, path_2_export_accuracies=path_2_export_accuracies):
+    def export_accuracies(self, is_train=True):
         if(is_train):
             accs = self.folds_accs_train
         else:
             accs = self.folds_accs_test
-        np.save(path_2_export_accuracies+get_accuracy_filename(method=self.method, is_train=is_train, class_1=self.class_1, class_2=self.class_2),accs)
+        np.save(self.path_2_export_accuracies+get_accuracy_filename(method=self.method, is_train=is_train, class_1=self.class_1, class_2=self.class_2),accs)
     
-    def export_kernel_matrices(self, method, fold_id, n, is_train, path_2_export_kernel_matrices=path_2_export_kernel_matrices):
+    def export_kernel_matrices(self, method, fold_id, n, is_train):
         self.create_directories()
         if(is_train):
             km = self.kernel_matrix_train
         else:
             km = self.kernel_matrix_test
-        np.save(path_2_export_kernel_matrices+get_kernel_matrix_filename(method=method, fold_id=fold_id, n=n, is_train=is_train, class_1=self.class_1, class_2=self.class_2),km)
+        np.save(self.path_2_export_kernel_matrices+get_kernel_matrix_filename(method=method, fold_id=fold_id, n=n, is_train=is_train, class_1=self.class_1, class_2=self.class_2, C=self.C),km)
