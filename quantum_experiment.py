@@ -15,7 +15,7 @@ import cupy as cp
 #------------------------------------------
 class quantum_experiment:
     #here
-    def __init__(self, dataset, data, class_1, class_2, ns, kernel='precomputed', method='quantum', C=-1):
+    def __init__(self, dataset, random_state, train, val, test, data, class_1, class_2, ns, kernel='precomputed', method='quantum', C=-1):
         self.path_2_export_confusion_matrices = f'results/{dataset}/confusion_matrices/'
         self.path_2_export_kernel_matrices = f'results/{dataset}/kernel_matrices/'
         self.path_2_export_accuracies = f'results/{dataset}/accuracies/'
@@ -23,6 +23,12 @@ class quantum_experiment:
         self.class_1 = class_1
         self.class_2 = class_2
         self.n_range = ns
+
+        self.dataset = dataset
+        self.random_state = random_state
+        self.train = train
+        self.val = val
+        self.test = test
 
         self.data = data
         self.n_folds = len(data)
@@ -154,7 +160,7 @@ class quantum_experiment:
         self.tnsm_kernel_matrix_test  = self.kernel_matrix_tnsm(data_test, data_train, exp, operand_test, indices_list_test, options, mode=None)
 
 
-    def perform_classification(self, bandwidth_a=1., bandwidth_alpha=0., info=True, validation=False):
+    def perform_classification(self, bandwidth_a=1., bandwidth_alpha=0., info=True, validation=False, export=True):
         folds_accs_train = np.zeros((self.n_range.shape[0],self.n_folds+1))
         folds_accs_train[:,0] = self.n_range
         folds_accs_test = np.zeros((self.n_range.shape[0],self.n_folds+1))
@@ -180,8 +186,6 @@ class quantum_experiment:
                 X_test = c*X_test
                 # -------------Kernels-------------
                 self.compute_kernel_matrices(n_dim=n, data_train=X_train, data_test=X_test)
-                self.export_kernel_matrices(method=self.method, fold_id=fold_id, n=n, is_train=True, bandwidth_a=bandwidth_a, bandwidth_alpha=bandwidth_alpha)
-                self.export_kernel_matrices(method=self.method, fold_id=fold_id, n=n, is_train=False, bandwidth_a=bandwidth_a, bandwidth_alpha=bandwidth_alpha)
                 #Export test kernel matrix
                 # --------------Train--------------
                 self.clf.fit(self.tnsm_kernel_matrix_train, y_train)
@@ -194,14 +198,18 @@ class quantum_experiment:
                 #print('Test acc: ', acc_test[-1])
                 self.confusion_matrix_test = confusion_matrix(y_test, y_test_pred)
                 # -------------Export-------------
-                self.export_confusion_matrix(method=self.method, fold_id=fold_id, n=n, is_train=True)
-                self.export_confusion_matrix(method=self.method, fold_id=fold_id, n=n, is_train=False)
+                if export:
+                    self.export_confusion_matrix(method=self.method, fold_id=fold_id, n=n, is_train=True)
+                    self.export_confusion_matrix(method=self.method, fold_id=fold_id, n=n, is_train=False)
+                    self.export_kernel_matrices(method=self.method, fold_id=fold_id, n=n, is_train=True, bandwidth_a=bandwidth_a, bandwidth_alpha=bandwidth_alpha)
+                    self.export_kernel_matrices(method=self.method, fold_id=fold_id, n=n, is_train=False, bandwidth_a=bandwidth_a, bandwidth_alpha=bandwidth_alpha)
             folds_accs_train[:,fold_id+1] = np.array(acc_train)
             folds_accs_test[:,fold_id+1] = np.array(acc_test)
         self.folds_accs_train = folds_accs_train
         self.folds_accs_test = folds_accs_test
-        self.export_accuracies(is_train=True)
-        self.export_accuracies(is_train=False)
+        if export:
+            self.export_accuracies(is_train=True)
+            self.export_accuracies(is_train=False)
 
     def export_confusion_matrix(self, method, fold_id, n, is_train=True):
         self.create_directories()
@@ -209,14 +217,14 @@ class quantum_experiment:
             cm = self.confusion_matrix_train
         else:
             cm = self.confusion_matrix_train
-        np.save(self.path_2_export_confusion_matrices+get_confusion_matrix_filename(method=method, fold_id=fold_id, n=n, is_train=is_train, class_1=self.class_1, class_2=self.class_2),cm)
+        np.save(self.path_2_export_confusion_matrices+get_confusion_matrix_filename(method=self.method, fold_id=fold_id, n=n, is_train=is_train, class_1=self.class_1, class_2=self.class_2, random_state=self.random_state, train=self.train, val = self.val, test=self.test),cm)
 
     def export_accuracies(self, is_train=True):
         if(is_train):
             accs = self.folds_accs_train
         else:
             accs = self.folds_accs_test
-        np.save(self.path_2_export_accuracies+get_accuracy_filename(method=self.method, is_train=is_train, class_1=self.class_1, class_2=self.class_2),accs)
+        np.save(self.path_2_export_accuracies+get_accuracy_filename(method=self.method, is_train=is_train, class_1=self.class_1, class_2=self.class_2, random_state=self.random_state, train=self.train, val = self.val, test=self.test),accs)
 
     def export_kernel_matrices(self, method, fold_id, n, is_train):
         self.create_directories()
@@ -224,4 +232,4 @@ class quantum_experiment:
             km = self.tnsm_kernel_matrix_train
         else:
             km = self.tnsm_kernel_matrix_test
-        np.save(self.path_2_export_kernel_matrices+get_kernel_matrix_filename(method=method, fold_id=fold_id, n=n, is_train=is_train, class_1=self.class_1, class_2=self.class_2),km)
+        np.save(self.path_2_export_kernel_matrices+get_kernel_matrix_filename(method=self.method, fold_id=fold_id, n=n, is_train=is_train, class_1=self.class_1, class_2=self.class_2, random_state=self.random_state, train=self.train, val = self.val, test=self.test),km)

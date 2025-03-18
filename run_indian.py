@@ -63,7 +63,7 @@ selected_folds = 3
 classical_kernel = 'rbf'
 
 # Set paths
-path_2_figures = 'output/figures/'
+path_2_figures = 'figures/'
 
 # Prepare the dataset
 n_train, n_val, n_test = 50, 12, 100
@@ -78,7 +78,7 @@ for i in range(selected_folds):
 
 data = data[:selected_folds]
 
-data_filename = f'indian_classes_{class_1}_{class_2}_dim_{n_train}_{n_val}_{n_test}_randomstate_{random_state}'
+data_filename = f'indian_classes_{class_1}_{class_2}_dim_{n_train}_{n_val}_{n_test}_folds_{selected_folds}_randomstate_{random_state}'
 
 ############ Classical experiment ############
 
@@ -87,10 +87,10 @@ space  = [Real(0.01, 30.0, name='C')]
 # Define the objective function
 @use_named_args(space)
 def objective(**params):
-    C = params['C']
+    C = round(params['C'], 2)
     print(f'Running classical experiment for C = {C}')
-    exp_c = classical_experiment(data=data, class_1=class_1, class_2=class_2, ns=n_range, kernel=classical_kernel, C=C)
-    exp_c.perform_classification()
+    exp_c = classical_experiment(dataset=dataset, data=data, class_1=class_1, class_2=class_2, ns=n_range, kernel=classical_kernel, C=C)
+    exp_c.perform_classification(export=False)
     test_acc = np.mean(exp_c.folds_accs_test[:, 1:])
     print(f'Average test accuracy: {test_acc}')
     return -test_acc
@@ -104,7 +104,7 @@ print(f"Best accuracy: {-res.fun}")
 
 # Run experiment
 
-exp_c = classical_experiment(dataset=dataset, data=data, class_1=class_1, class_2=class_2, ns=n_range, kernel=classical_kernel)
+exp_c = classical_experiment(dataset=dataset, data=data, class_1=class_1, class_2=class_2, ns=n_range, kernel=classical_kernel, C=C_opt)
 exp_c.perform_classification()
 
 # Plot the results
@@ -112,16 +112,16 @@ exp_c.perform_classification()
 classical_experiment_filename = f'classical_{classical_kernel}_C_{C_opt}'
 
 for i in range(selected_folds):
-    plt.scatter(exp_c.folds_accs_train[:,0], exp_c.folds_accs_train[:,i+1], marker='.')
-plt.title(f'{classical_experiment_filename}_{data_filename}_train_acc')
+    plt.scatter(exp_c.folds_accs_train[:,0], exp_c.folds_accs_train[:,i+1], marker='.', s=80, label=f'fold_{i}')
+plt.title(f'{data_filename}_{classical_experiment_filename}_train_acc', fontsize=9)
 plt.xlabel('n')
 plt.ylabel('Train Acc')
 plt.legend()
 plt.savefig(f'{path_2_figures}{data_filename}_{classical_experiment_filename}_train_acc.png')
 plt.close()
 for i in range(selected_folds):
-    plt.scatter(exp_c.folds_accs_test[:,0], exp_c.folds_accs_test[:,i+1], marker='.')
-plt.title(f'{classical_experiment_filename}_{data_filename}_test_acc')
+    plt.scatter(exp_c.folds_accs_test[:,0], exp_c.folds_accs_test[:,i+1], marker='.', s=80, label=f'fold_{i}')
+plt.title(f'{data_filename}_{classical_experiment_filename}_test_acc', fontsize=9)
 plt.xlabel('n')
 plt.ylabel('Test Acc')
 plt.legend()
@@ -142,7 +142,7 @@ def objective(**params):
     a = params['bandwidth_a']
     alpha = params['bandwidth_alpha']
     print(f'Running quantum experiment for a = {a} and alpha = {alpha}')
-    exp_q = quantum_experiment(dataset=dataset, data=data, class_1=class_1, class_2=class_2, ns=n_range)
+    exp_q = quantum_experiment(dataset=dataset, random_state=random_state, train=train, val=val, test=test, data=data, class_1=class_1, class_2=class_2, ns=n_range)
     exp_q.perform_classification(a, alpha, validation=True)
     
     test_acc = np.mean(exp_q.folds_accs_test[:, 1:])
@@ -157,13 +157,15 @@ alpha_opt = round(res.x[1], 2)
 print(f"Best parameters: bandwidth_a = {a_opt}, bandwidth_alpha = {alpha_opt}")
 print(f"Best accuracy: {-res.fun}")
 
+
 # Run experiment
-exp_q = quantum_experiment(data=data, class_1=class_1, class_2=class_2, ns=n_range)
+
+quantum_experiment_filename = f'quantum_a_{a_opt}_alpha_{alpha_opt}'
+
+exp_q = quantum_experiment(dataset=dataset, random_state=random_state, train=train, val=val, test=test, data=data, class_1=class_1, class_2=class_2, ns=n_range)
 exp_q.perform_classification(a_opt, alpha_opt)
 
 # Plot the results for the best parameters
-
-quantum_experiment_filename = f'quantum_a_{a_opt}_alpha_{alpha_opt}'
 
 for i in range(selected_folds):
     plt.scatter(exp_q.folds_accs_train[:,0], exp_q.folds_accs_train[:,i+1], marker='.')
