@@ -199,8 +199,8 @@ class quantum_experiment:
                 self.confusion_matrix_test = confusion_matrix(y_test, y_test_pred)
                 # -------------Export-------------
                 if export:
-                    self.export_confusion_matrix(method=self.method, fold_id=fold_id, n=n, is_train=True)
-                    self.export_confusion_matrix(method=self.method, fold_id=fold_id, n=n, is_train=False)
+                    self.export_confusion_matrix(method=self.method, fold_id=fold_id, n=n, is_train=True, bandwidth_a=bandwidth_a, bandwidth_alpha=bandwidth_alpha)
+                    self.export_confusion_matrix(method=self.method, fold_id=fold_id, n=n, is_train=False, bandwidth_a=bandwidth_a, bandwidth_alpha=bandwidth_alpha)
                     self.export_kernel_matrices(method=self.method, fold_id=fold_id, n=n, is_train=True, bandwidth_a=bandwidth_a, bandwidth_alpha=bandwidth_alpha)
                     self.export_kernel_matrices(method=self.method, fold_id=fold_id, n=n, is_train=False, bandwidth_a=bandwidth_a, bandwidth_alpha=bandwidth_alpha)
             folds_accs_train[:,fold_id+1] = np.array(acc_train)
@@ -208,28 +208,28 @@ class quantum_experiment:
         self.folds_accs_train = folds_accs_train
         self.folds_accs_test = folds_accs_test
         if export:
-            self.export_accuracies(is_train=True)
-            self.export_accuracies(is_train=False)
+            self.export_accuracies(is_train=True, bandwidth_a=bandwidth_a, bandwidth_alpha=bandwidth_alpha)
+            self.export_accuracies(is_train=False, bandwidth_a=bandwidth_a, bandwidth_alpha=bandwidth_alpha)
 
-    def export_confusion_matrix(self, method, fold_id, n, is_train=True):
+    def export_confusion_matrix(self, method, fold_id, n, bandwidth_a, bandwidth_alpha, is_train=True):
         self.create_directories()
         if(is_train):
             cm = self.confusion_matrix_train
         else:
             cm = self.confusion_matrix_train
-        np.save(self.path_2_export_confusion_matrices+get_confusion_matrix_filename(method=self.method, fold_id=fold_id, n=n, is_train=is_train, class_1=self.class_1, class_2=self.class_2, random_state=self.random_state, train=self.train, val = self.val, test=self.test),cm)
+        np.save(self.path_2_export_confusion_matrices+get_confusion_matrix_filename(method=self.method, fold_id=fold_id, n=n, is_train=is_train, class_1=self.class_1, class_2=self.class_2, random_state=self.random_state, train=self.train, val = self.val, test=self.test, bandwidth_a=bandwidth_a, bandwidth_alpha=bandwidth_alpha),cm)
 
-    def export_accuracies(self, is_train=True):
+    def export_accuracies(self, bandwidth_a, bandwidth_alpha, is_train=True):
         if(is_train):
             accs = self.folds_accs_train
         else:
             accs = self.folds_accs_test
-        np.save(self.path_2_export_accuracies+get_accuracy_filename(method=self.method, is_train=is_train, class_1=self.class_1, class_2=self.class_2, random_state=self.random_state, train=self.train, val = self.val, test=self.test),accs)
+        np.save(self.path_2_export_accuracies+get_accuracy_filename(method=self.method, is_train=is_train, class_1=self.class_1, class_2=self.class_2, random_state=self.random_state, train=self.train, val = self.val, test=self.test, bandwidth_a=bandwidth_a, bandwidth_alpha=bandwidth_alpha),accs)
 
-    def export_kernel_matrices(self, method, fold_id, n, is_train):
+    def export_kernel_matrices(self, bandwidth_a, bandwidth_alpha, method, fold_id, n, is_train):
         self.create_directories()
         if(is_train):
             km = self.tnsm_kernel_matrix_train
         else:
             km = self.tnsm_kernel_matrix_test
-        np.save(self.path_2_export_kernel_matrices+get_kernel_matrix_filename(method=self.method, fold_id=fold_id, n=n, is_train=is_train, class_1=self.class_1, class_2=self.class_2, random_state=self.random_state, train=self.train, val = self.val, test=self.test),km)
+        np.save(self.path_2_export_kernel_matrices+get_kernel_matrix_filename(method=self.method, fold_id=fold_id, n=n, is_train=is_train, class_1=self.class_1, class_2=self.class_2, random_state=self.random_state, train=self.train, val = self.val, test=self.test, bandwidth_a=bandwidth_a, bandwidth_alpha=bandwidth_alpha),km)

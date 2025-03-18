@@ -89,7 +89,7 @@ space  = [Real(0.01, 30.0, name='C')]
 def objective(**params):
     C = round(params['C'], 2)
     print(f'Running classical experiment for C = {C}')
-    exp_c = classical_experiment(dataset=dataset, data=data, class_1=class_1, class_2=class_2, ns=n_range, kernel=classical_kernel, C=C)
+    exp_c = classical_experiment(dataset=dataset, random_state=random_state, train=n_train, val=n_val, test=n_test, data=data, class_1=class_1, class_2=class_2, ns=n_range, kernel=classical_kernel, C=C)
     exp_c.perform_classification(export=False)
     test_acc = np.mean(exp_c.folds_accs_test[:, 1:])
     print(f'Average test accuracy: {test_acc}')
@@ -104,7 +104,7 @@ print(f"Best accuracy: {-res.fun}")
 
 # Run experiment
 
-exp_c = classical_experiment(dataset=dataset, data=data, class_1=class_1, class_2=class_2, ns=n_range, kernel=classical_kernel, C=C_opt)
+exp_c = classical_experiment(dataset=dataset, random_state=random_state, train=n_train, val=n_val, test=n_test, data=data, class_1=class_1, class_2=class_2, ns=n_range, kernel=classical_kernel, C=C_opt)
 exp_c.perform_classification()
 
 # Plot the results
@@ -128,8 +128,6 @@ plt.legend()
 plt.savefig(f'{path_2_figures}{data_filename}_{classical_experiment_filename}_test_acc.png')
 plt.close()
 
-pdb.set_trace()
-
 ############ Quantum experiment ############
 
 # Define the search space for Bayesian optimization
@@ -142,7 +140,7 @@ def objective(**params):
     a = params['bandwidth_a']
     alpha = params['bandwidth_alpha']
     print(f'Running quantum experiment for a = {a} and alpha = {alpha}')
-    exp_q = quantum_experiment(dataset=dataset, random_state=random_state, train=train, val=val, test=test, data=data, class_1=class_1, class_2=class_2, ns=n_range)
+    exp_q = quantum_experiment(dataset=dataset, random_state=random_state, train=n_train, val=n_val, test=n_test, data=data, class_1=class_1, class_2=class_2, ns=n_range)
     exp_q.perform_classification(a, alpha, validation=True)
     
     test_acc = np.mean(exp_q.folds_accs_test[:, 1:])
@@ -162,7 +160,7 @@ print(f"Best accuracy: {-res.fun}")
 
 quantum_experiment_filename = f'quantum_a_{a_opt}_alpha_{alpha_opt}'
 
-exp_q = quantum_experiment(dataset=dataset, random_state=random_state, train=train, val=val, test=test, data=data, class_1=class_1, class_2=class_2, ns=n_range)
+exp_q = quantum_experiment(dataset=dataset, random_state=random_state, train=n_train, val=n_val, test=n_test, data=data, class_1=class_1, class_2=class_2, ns=n_range)
 exp_q.perform_classification(a_opt, alpha_opt)
 
 # Plot the results for the best parameters

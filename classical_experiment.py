@@ -99,7 +99,7 @@ class classical_experiment:
             accs = self.folds_accs_train
         else:
             accs = self.folds_accs_test
-        np.save(self.path_2_export_accuracies+get_accuracy_filename(method=self.method, is_train=is_train, class_1=self.class_1, class_2=self.class_2, random_state=self.random_state, train=self.train, val = self.val, test=self.test),accs)
+        np.save(self.path_2_export_accuracies+get_accuracy_filename(method=self.method, is_train=is_train, class_1=self.class_1, class_2=self.class_2, random_state=self.random_state, train=self.train, val = self.val, test=self.test, C=self.C),accs)
     
     def export_kernel_matrices(self, method, fold_id, n, is_train):
         self.create_directories()
