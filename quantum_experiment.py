@@ -10,12 +10,15 @@ from cuquantum import *
 from itertools import combinations,product
 from multiprocessing import Pool
 import cupy as cp
+from skopt import gp_minimize
+from skopt.space import Real
+from skopt.utils import use_named_args
 
 
 #------------------------------------------
 class quantum_experiment:
     #here
-    def __init__(self, dataset, random_state, train, val, test, data, class_1, class_2, ns, kernel='precomputed', method='quantum', C=-1):
+    def __init__(self, dataset, random_state, train, val, test, data, class_1, class_2, ns, kernel='precomputed', method='quantum'):
         self.path_2_export_confusion_matrices = f'results/{dataset}/confusion_matrices/'
         self.path_2_export_kernel_matrices = f'results/{dataset}/kernel_matrices/'
         self.path_2_export_accuracies = f'results/{dataset}/accuracies/'
@@ -37,20 +40,20 @@ class quantum_experiment:
 
         self.kernel = kernel
         self.method = method
-        self.clf = self.initialize_classifier(kernel=kernel, C=C)
+        self.clf = self.initialize_classifier(kernel=kernel)
+
+        self.C = np.zeros((self.n_folds, self.n_range.shape[0]))
+        self.bandwidth_a = np.zeros((self.n_folds, self.n_range.shape[0]))
+        self.bandwidth_alpha = np.zeros((self.n_folds, self.n_range.shape[0]))
 
     def create_directories(self):
         os.makedirs(self.path_2_export_confusion_matrices, exist_ok=True)
         os.makedirs(self.path_2_export_kernel_matrices, exist_ok=True)
         os.makedirs(self.path_2_export_accuracies, exist_ok=True)
 
-    def initialize_classifier(self, kernel='precomputed', C=-1):
-        if(C==-1):
-            clf = SVC(kernel=kernel)
-            return(clf)
-        else:
-            clf = SVC(kernel=kernel, C=C)
-            return(clf)
+    def initialize_classifier(self, kernel='precomputed', C=1):
+        clf = SVC(kernel=kernel, C=C)
+        return(clf)
         
     def make_bsp(self,n_dim):
         param = ParameterVector("p",n_dim)
@@ -159,58 +162,134 @@ class quantum_experiment:
         self.tnsm_kernel_matrix_train = self.kernel_matrix_tnsm(data_train, data_train, exp, operand_train, indices_list_train, options, mode='train')
         self.tnsm_kernel_matrix_test  = self.kernel_matrix_tnsm(data_test, data_train, exp, operand_test, indices_list_test, options, mode=None)
 
+    def optimize_parameters(self):
+        """
+        Optimize C, bandwidth_a, and bandwidth_alpha for every fold and every n in n_range using Bayesian optimization.
+        """
 
-    def perform_classification(self, bandwidth_a=1., bandwidth_alpha=0., info=True, validation=False, export=True):
-        folds_accs_train = np.zeros((self.n_range.shape[0],self.n_folds+1))
-        folds_accs_train[:,0] = self.n_range
-        folds_accs_test = np.zeros((self.n_range.shape[0],self.n_folds+1))
-        folds_accs_test[:,0] = self.n_range
+        # Define the search space for Bayesian optimization
+        space = [
+            Real(1, 100.0, name='C'),               # Regularization parameter
+            Real(0.1, 10.0, name='bandwidth_a'),      # Bandwidth scaling factor
+            Real(0.0, 3.0, name='bandwidth_alpha')    # Bandwidth exponent
+        ]
+
+        # Iterate over each fold and each n in n_range
         for fold_id in range(self.n_folds):
-            if(info): print('FOLD: ', fold_id+1, ' of ', self.n_folds)
+            for n_idx, n in enumerate(self.n_range):
+                X_train = self.data[fold_id]['X_train'][:, :n]
+                y_train = self.data[fold_id]['Y_train']
+                X_val = self.data[fold_id]['X_val'][:, :n]
+                y_val = self.data[fold_id]['Y_val']
+
+                # Define the objective function for Bayesian optimization
+                @use_named_args(space)
+                def objective(**params):
+                    C = round(params['C'], 2)
+                    bandwidth_a = round(params['bandwidth_a'], 2)
+                    bandwidth_alpha = round(params['bandwidth_alpha'], 2)
+
+                    # Rescale the data with the bandwidth parameters
+                    c = bandwidth_a * np.power(float(n), -bandwidth_alpha)
+                    X_train_scaled = c * X_train
+                    X_val_scaled = c * X_val
+
+                    # Compute kernel matrices
+                    self.compute_kernel_matrices(n_dim=n, data_train=X_train_scaled, data_test=X_val_scaled)
+
+                    # Train the classifier
+                    clf = self.initialize_classifier(kernel=self.kernel, C=C)
+                    clf.fit(self.tnsm_kernel_matrix_train, y_train)
+
+                    # Evaluate on validation data
+                    val_score = clf.score(self.tnsm_kernel_matrix_test, y_val)
+                    print(f"For C={C}, bandwidth_a={bandwidth_a}, bandwidth_alpha={bandwidth_alpha} -> val_score={val_score}")
+                    return -val_score  # Minimize the negative validation accuracy
+
+                # Run Bayesian optimization
+                res = gp_minimize(objective, space, n_calls=100, random_state=self.random_state)
+
+                # Store the optimized parameters
+                self.C[fold_id, n_idx] = round(res.x[0], 2)
+                self.bandwidth_a[fold_id, n_idx] = round(res.x[1], 2)
+                self.bandwidth_alpha[fold_id, n_idx] = round(res.x[2], 2)
+
+                print(f"Fold {fold_id + 1}, n = {n}: Optimized C = {self.C[fold_id, n_idx]}, "
+                      f"bandwidth_a = {self.bandwidth_a[fold_id, n_idx]}, "
+                      f"bandwidth_alpha = {self.bandwidth_alpha[fold_id, n_idx]}")
+
+    def perform_classification(self, info=True, validation=False, export=True):
+        """
+        Perform classification for each fold and each value of n in n_range.
+        Dynamically use optimized C, bandwidth_a, and bandwidth_alpha.
+        """
+        folds_accs_train = np.zeros((self.n_range.shape[0], self.n_folds + 1))
+        folds_accs_train[:, 0] = self.n_range
+        folds_accs_test = np.zeros((self.n_range.shape[0], self.n_folds + 1))
+        folds_accs_test[:, 0] = self.n_range
+
+        for fold_id in range(self.n_folds):
+            if info:
+                print('FOLD: ', fold_id + 1, ' of ', self.n_folds)
             acc_train = []
             acc_test = []
-            for n in self.n_range:
-                X_train = self.data[fold_id]['X_train'][:,:n]
+
+            for n_idx, n in enumerate(self.n_range):
+                X_train = self.data[fold_id]['X_train'][:, :n]
                 y_train = self.data[fold_id]['Y_train']
                 if validation:
-                    X_test = self.data[fold_id]['X_val'][:,:n]
+                    X_test = self.data[fold_id]['X_val'][:, :n]
                     y_test = self.data[fold_id]['Y_val']
                 else:
-                    X_test = self.data[fold_id]['X_test'][:,:n]
+                    X_test = self.data[fold_id]['X_test'][:, :n]
                     y_test = self.data[fold_id]['Y_test']
 
-                # ------------Bandwidth-------------
-                # We rescale the data with a factor c, x -> c*x. c factor depends on the number of qubits, c = a*n^{-\alpha}
-                c = bandwidth_a*np.power(float(n),-bandwidth_alpha)
-                X_train = c*X_train
-                X_test = c*X_test
-                # -------------Kernels-------------
+                # Use optimized bandwidth parameters
+                current_bandwidth_a = self.bandwidth_a[fold_id, n_idx]
+                current_bandwidth_alpha = self.bandwidth_alpha[fold_id, n_idx]
+                c = current_bandwidth_a * np.power(float(n), -current_bandwidth_alpha)
+                X_train = c * X_train
+                X_test = c * X_test
+
+                # Compute kernel matrices
                 self.compute_kernel_matrices(n_dim=n, data_train=X_train, data_test=X_test)
-                #Export test kernel matrix
+
+                # Use optimized C
+                current_C = self.C[fold_id, n_idx]
+                self.clf = self.initialize_classifier(kernel=self.kernel, C=current_C)
+
                 # --------------Train--------------
                 self.clf.fit(self.tnsm_kernel_matrix_train, y_train)
                 y_train_pred = self.clf.predict(self.tnsm_kernel_matrix_train)
                 acc_train.append(self.clf.score(self.tnsm_kernel_matrix_train, y_train))
                 self.confusion_matrix_train = confusion_matrix(y_train, y_train_pred)
+
                 # --------------Test--------------
                 y_test_pred = self.clf.predict(self.tnsm_kernel_matrix_test)
                 acc_test.append(self.clf.score(self.tnsm_kernel_matrix_test, y_test))
-                #print('Test acc: ', acc_test[-1])
                 self.confusion_matrix_test = confusion_matrix(y_test, y_test_pred)
+
                 # -------------Export-------------
                 if export:
-                    self.export_confusion_matrix(method=self.method, fold_id=fold_id, n=n, is_train=True, bandwidth_a=bandwidth_a, bandwidth_alpha=bandwidth_alpha)
-                    self.export_confusion_matrix(method=self.method, fold_id=fold_id, n=n, is_train=False, bandwidth_a=bandwidth_a, bandwidth_alpha=bandwidth_alpha)
-                    self.export_kernel_matrices(method=self.method, fold_id=fold_id, n=n, is_train=True, bandwidth_a=bandwidth_a, bandwidth_alpha=bandwidth_alpha)
-                    self.export_kernel_matrices(method=self.method, fold_id=fold_id, n=n, is_train=False, bandwidth_a=bandwidth_a, bandwidth_alpha=bandwidth_alpha)
-            folds_accs_train[:,fold_id+1] = np.array(acc_train)
-            folds_accs_test[:,fold_id+1] = np.array(acc_test)
+                    self.export_confusion_matrix(method=self.method, fold_id=fold_id, n=n, is_train=True,
+                                                    bandwidth_a=current_bandwidth_a, bandwidth_alpha=current_bandwidth_alpha)
+                    self.export_confusion_matrix(method=self.method, fold_id=fold_id, n=n, is_train=False,
+                                                    bandwidth_a=current_bandwidth_a, bandwidth_alpha=current_bandwidth_alpha)
+                    self.export_kernel_matrices(method=self.method, fold_id=fold_id, n=n, is_train=True,
+                                                    bandwidth_a=current_bandwidth_a, bandwidth_alpha=current_bandwidth_alpha)
+                    self.export_kernel_matrices(method=self.method, fold_id=fold_id, n=n, is_train=False,
+                                                    bandwidth_a=current_bandwidth_a, bandwidth_alpha=current_bandwidth_alpha)
+
+            folds_accs_train[:, fold_id + 1] = np.array(acc_train)
+            folds_accs_test[:, fold_id + 1] = np.array(acc_test)
+
         self.folds_accs_train = folds_accs_train
         self.folds_accs_test = folds_accs_test
-        if export:
-            self.export_accuracies(is_train=True, bandwidth_a=bandwidth_a, bandwidth_alpha=bandwidth_alpha)
-            self.export_accuracies(is_train=False, bandwidth_a=bandwidth_a, bandwidth_alpha=bandwidth_alpha)
 
+        if export:
+            self.export_accuracies(is_train=True, bandwidth_a=None, bandwidth_alpha=None)
+            self.export_accuracies(is_train=False, bandwidth_a=None, bandwidth_alpha=None)
+        
     def export_confusion_matrix(self, method, fold_id, n, bandwidth_a, bandwidth_alpha, is_train=True):
         self.create_directories()
         if(is_train):
@@ -233,3 +312,7 @@ class quantum_experiment:
         else:
             km = self.tnsm_kernel_matrix_test
         np.save(self.path_2_export_kernel_matrices+get_kernel_matrix_filename(method=self.method, fold_id=fold_id, n=n, is_train=is_train, class_1=self.class_1, class_2=self.class_2, random_state=self.random_state, train=self.train, val = self.val, test=self.test, bandwidth_a=bandwidth_a, bandwidth_alpha=bandwidth_alpha),km)
+
+    def run(self):
+        self.optimize_parameters()
+        self.perform_classification()   

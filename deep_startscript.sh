@@ -5,7 +5,7 @@
 #SBATCH --account=sdlrs
 #SBATCH --output=output/jobs/job_%j.out
 #SBATCH --error=output/jobs/job_%j.err
-#SBATCH --time=04:00:00
+#SBATCH --time=1:00:00
 
 # configure node and process count on DEEP
 #SBATCH --partition=dp-dam
