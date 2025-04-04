@@ -9,7 +9,7 @@
 
 # configure node and process count on DEEP
 #SBATCH --partition=dp-dam
-#SBATCH --nodes=1
+#SBATCH --nodes=4
 #SBATCH --ntasks-per-node=1
 #if needed #SBATCH --cpus-per-task=96
 #SBATCH --exclusive
@@ -42,5 +42,5 @@ source .deep_cutn/bin/activate
 #pip install -r deep_requirements.txt
 
 # Run your Python script
-#srun --partition=dp-dam python run_indian_mpi.py
-srun --partition=dp-dam python run_indian.py
+srun --partition=dp-dam python run_indian_mpi.py
+#srun --partition=dp-dam python run_indian.py

@@ -15,45 +15,49 @@ from cupy.cuda import nccl
 from cupy.cuda.runtime import getDeviceCount
 from mpi4py import MPI
 
-from prepare_indian import prepare_indian_pines
+from prepare_indian import *
 from classical_experiment import classical_experiment
-from quantum_experiment import quantum_experiment
+from quantum_experiment import quantum_experiment, quantum_experiment_mpi
+from tools import *
 
-# mpi setup
+# MPI setup
 root = 0
-comm_mpi = MPI.COMM_WORLD
-rank, size = comm_mpi.Get_rank(), comm_mpi.Get_size()
+comm = MPI.COMM_WORLD
+rank, size = comm.Get_rank(), comm.Get_size()
 device_id = rank % getDeviceCount()
 cp.cuda.Device(device_id).use()
 name = MPI.Get_processor_name()
 print("MPI rank %d / %d on %s." % (rank, size, name))
 
+random_state = 0
+
 # Set the list of qubits which we analyze
-#n_range = np.arange(2,200+1,1)
-n_range = np.array([2,3,4,5,10,20,30,50]) #smaller range for tests
+n_range = np.array([2,3,5,10,20,30,50,75,100]) #smaller range for tests
+
+# Set experiment parameters
+dataset = 'indian'
 class_1 = 3
 class_2 = 10
-folds=5
+selected_folds = 4
+classical_kernel = 'rbf'
 
 # Set paths
-path_2_export_confusion_matrices = 'results/indian/confusion_matrices/'
-path_2_export_kernel_matrices = 'results/indian/kernel_matrices/'
-path_2_export_accuracies = 'results/indian/accuracies/'
+path_2_setup = 'MPI/'
+path_2_export_confusion_matrices = path_2_setup + 'results/indian/confusion_matrices/'
+path_2_export_kernel_matrices = path_2_setup + 'results/indian/kernel_matrices/'
+path_2_export_accuracies = path_2_setup + 'results/indian/accuracies/'
+path_2_figures = path_2_setup + 'figures/'
+
 
 # Prepare the dataset
-fraction = 0.03
-pines = prepare_indian_pines()
-pines.prepare_dataset(class_1=class_1, class_2=class_2, n_splits=folds, fraction=fraction)
+n_train, n_val, n_test = 10, 10, 10
+pines = prepare_indian_pines_with_splits()
+pines.prepare_dataset(class_1=class_1, class_2=class_2, n_train=n_train, n_val=n_val, n_test=n_test, random_state=random_state)
 data = pines.get_dataset()
-X_train = data[0]['X_train']
-X_val = data[0]['X_test']
-Y_train = data[0]['Y_train']
-Y_val = data[0]['Y_test']
-data_train = np.concatenate((X_train, X_val), axis=0)
-label_train = np.concatenate((Y_train, Y_val), axis=0)
+data_train = data[0]['X_train']
 
-if rank == root:
-    print(f' qubits, [num train data, num list, num parti-list, num gpu], [exp_t, operand_t, path_t, contact_t, total_t]')
+#if rank == root:
+#    print(f' qubits, [num train data, num list, num parti-list, num gpu], [exp_t, operand_t, path_t, contact_t, total_t]')
 
 def data_prepare(n_dim, sample_train, sample_test, nb1, nb2):
     std_scale = StandardScaler().fit(sample_train)
@@ -148,6 +152,7 @@ def run_tnsm(data_train, n_dim):
     #1. data partition
     list_train = list(combinations(range(1, len(data_train) + 1), 2))
     list_train_partition = data_partition(list_train,size,rank)
+    print(list_train_partition)
     
     #2. data to operand
     #2-1. quantum circuit setup and get exp
@@ -178,11 +183,67 @@ def run_tnsm(data_train, n_dim):
     oper_data = oper_train
     amp_list = operand_to_amp(oper_data, network)
     amp_train = cp.array(amp_list[:len(oper_train)])
-    amp_data_train = comm_mpi.gather(amp_train, root=0)
+    amp_data_train = comm.gather(amp_train, root=0)
     tnsm_kernel_t = round((time.time()-t0),3)
 
     if rank == root:
+        print(amp_data_train)
         print(f' {n_dim}, {len(data_train)}, {len(list_train)}, {len(list_train_partition)}, {len(amp_data_train)},  {exp_t}, {oper_t}, {path_t}, {tnsm_kernel_t}, {round((exp_t+oper_t+path_t+tnsm_kernel_t),3)}')
 
-for n in n_range:
-    run_tnsm(data_train, len(data_train[0]))
+#run_tnsm(data_train, len(data_train[0]))
+
+start = time.time()
+if rank == root:
+    print("Running parallel quantum kernel computation")
+q_exp_mpi = quantum_experiment_mpi(
+    comm=comm,
+    rank=rank,
+    size=size,
+    dataset=dataset, 
+    random_state=random_state, 
+    train=n_train, 
+    val=n_val, 
+    test=n_test, 
+    data=data, 
+    class_1=class_1, 
+    class_2=class_2, 
+    ns=n_range
+)
+q_exp_mpi.compute_partial_kernel_matrices()
+partial_kernel_matrices = q_exp_mpi.get_kernel_matrices()
+all_partial_kernel_matrices = comm.gather(partial_kernel_matrices, root=root)
+print("Time for parallel quantum kernel computation: ", time.time() - start)
+if rank == root:
+    print("Merging")
+    q_exp_mpi.merge_partial_kernel_matrices(all_partial_kernel_matrices)
+    print("Time for parallel quantum kernel computation and merging: ", time.time() - start)    
+    start = time.time()
+    print("Running serial quantum kernel computation")
+    q_exp = quantum_experiment_mpi(
+        comm=comm,
+        rank=rank,
+        size=1,
+        dataset=dataset, 
+        random_state=random_state, 
+        train=n_train, 
+        val=n_val, 
+        test=n_test, 
+        data=data, 
+        class_1=class_1, 
+        class_2=class_2, 
+        ns=n_range
+    )
+    q_exp.compute_partial_kernel_matrices()
+    print("Time for serial quantum kernel computation: ", time.time() - start)
+    print("Printing difference between the two:")
+    for fold in range(selected_folds):
+        print(f"Fold {fold}:")
+        for n_index, n in enumerate(n_range):
+            kernel_matrices = q_exp.get_kernel_matrices()
+            kernel_matrices_mpi = q_exp_mpi.get_kernel_matrices()
+            kernel_matrix_train = kernel_matrices[0][fold][n_index]
+            kernel_matrix_test = kernel_matrices[1][fold][n_index]
+            kernel_matrix_mpi_train = kernel_matrices_mpi[0][fold][n_index]
+            kernel_matrix_mpi_test = kernel_matrices_mpi[1][fold][n_index]
+            diff = np.sum(np.abs(kernel_matrix_train - kernel_matrix_mpi_train))
+            print(f"n: {n}, difference: {diff}")

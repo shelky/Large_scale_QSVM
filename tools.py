@@ -7,10 +7,10 @@ def get_confusion_matrix_filename(method, fold_id, n, is_train, class_1, class_2
     else:
         stage = '_test_'
     filename = method + stage + 'fold_' + str(int(fold_id)) + '_dim_' + str(train) + '_' + str(val) + '_' + str(test) + '_randomstate_' + str(random_state) + '_n_' + format_number(n, digits=n_digits) + '_classes_' + format_number(class_1, digits=class_digits) + '_' + format_number(class_2, digits=class_digits)
-    if method == 'quantum':
-        filename += '_a_' + str(bandwidth_a) + '_alpha_' + str(bandwidth_alpha)
-    else:
-        filename += '_C_' + str(C)
+    #if method == 'quantum':
+    #    filename += '_a_' + str(bandwidth_a) + '_alpha_' + str(bandwidth_alpha)
+    #else:
+    #    filename += '_C_' + str(C)
     filename += '.npy'
     return(filename)
 
@@ -20,10 +20,10 @@ def get_accuracy_filename(method, is_train, class_1, class_2, random_state, trai
     else:
         stage = '_test_'
     filename = method + stage + 'dim_' + str(train) + '_' + str(val) + '_' + str(test) + '_randomstate_' + str(random_state) + '_classes_' + format_number(class_1, digits=class_digits) + '_' + format_number(class_2, digits=class_digits)   
-    if method == 'quantum':
-        filename += '_a_' + str(bandwidth_a) + '_alpha_' + str(bandwidth_alpha)
-    else:
-        filename += '_C_' + str(C)
+    #if method == 'quantum':
+    #    filename += '_a_' + str(bandwidth_a) + '_alpha_' + str(bandwidth_alpha)
+    #else:
+    #    filename += '_C_' + str(C)
     filename += '.npy'
     return(filename)
 
@@ -33,9 +33,9 @@ def get_kernel_matrix_filename(method, fold_id, n, is_train, class_1, class_2, r
     else:
         stage = '_test_'
     filename = method + stage + 'fold_' + str(int(fold_id)) + '_dim_' + str(train) + '_' + str(val) + '_' + str(test) + '_randomstate_' + str(random_state) + '_n_' + format_number(n, digits=n_digits) + '_classes_' + format_number(class_1, digits=class_digits) + '_' + format_number(class_2, digits=class_digits)
-    if method == 'quantum':
-        filename += '_a_' + str(bandwidth_a) + '_alpha_' + str(bandwidth_alpha)
-    else:
-        filename += '_C_' + str(C)
+    #if method == 'quantum':
+    #    filename += '_a_' + str(bandwidth_a) + '_alpha_' + str(bandwidth_alpha)
+    #else:
+    #    filename += '_C_' + str(C)
     filename += '.npy'
     return(filename)

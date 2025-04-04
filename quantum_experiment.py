@@ -2,6 +2,7 @@ import os
 from sklearn.svm import SVC
 from sklearn.metrics import confusion_matrix
 import numpy as np
+import pdb
 from tools import *
 
 from qiskit import QuantumCircuit
@@ -320,10 +321,14 @@ class quantum_experiment:
 
 # Creating new class for not breaking the original code, will eventually merge TODO
 class quantum_experiment_mpi:
-    def __init__(self, dataset, random_state, train, val, test, data, class_1, class_2, ns, kernel='precomputed', method='quantum'):
+    def __init__(self, comm, rank, size, dataset, random_state, train, val, test, data, class_1, class_2, ns, kernel='precomputed', method='quantum'):
         self.path_2_export_confusion_matrices = f'results/{dataset}/confusion_matrices/'
         self.path_2_export_kernel_matrices = f'results/{dataset}/kernel_matrices/'
         self.path_2_export_accuracies = f'results/{dataset}/accuracies/'
+        
+        self.comm = comm
+        self.rank = rank
+        self.size = size
 
         self.class_1 = class_1
         self.class_2 = class_2
@@ -345,11 +350,17 @@ class quantum_experiment_mpi:
         self.clf = self.initialize_classifier(kernel=kernel)
 
         self.C = np.zeros((self.n_folds, self.n_range.shape[0]))
-        self.bandwidth_a = np.zeros((self.n_folds, self.n_range.shape[0]))
+        self.bandwidth_a = np.ones((self.n_folds, self.n_range.shape[0]))
         self.bandwidth_alpha = np.zeros((self.n_folds, self.n_range.shape[0]))
         
         self.tnsm_kernel_matrices_train = {} # [fold_id][n] = kernel_matrix
         self.tnsm_kernel_matrices_test = {}
+
+    def get_kernel_matrices(self, validation = False):
+        """
+        Returns kernel matrices, needed for comm.gather().
+        """
+        return [self.tnsm_kernel_matrices_train, self.tnsm_kernel_matrices_test]
 
     def create_directories(self):
         os.makedirs(self.path_2_export_confusion_matrices, exist_ok=True)
@@ -404,6 +415,15 @@ class quantum_experiment_mpi:
         oper[n_dim*6-1:n_dim*7-1] = cp.array(n_zgd)
         oper[n_dim*8-2:n_dim*10-2] = cp.array(n_zy_gd)
         return oper
+
+    def data_partition(self, indices_list):
+        num_data = len(indices_list)
+        chunk, extra = num_data // self.size, num_data % self.size
+        data_begin = self.rank * chunk + min(self.rank, extra)
+        data_end = num_data if self.rank == self.size - 1 else (self.rank + 1) * chunk + min(self.rank + 1, extra)
+        data_index = range(data_begin,data_end)
+        indices_list_rank = indices_list[data_begin:data_end]
+        return indices_list_rank
     
     def data_to_operand(self, n_dim,operand_tmp,data1,data2,indices_list):
         operand_list = []
@@ -503,7 +523,7 @@ class quantum_experiment_mpi:
                       f"bandwidth_a = {self.bandwidth_a[fold_id, n_idx]}, "
                       f"bandwidth_alpha = {self.bandwidth_alpha[fold_id, n_idx]}")
 
-    def compute_kernel_matrices(self, n_dim, data_train, data_test):
+    def compute_partial_kernel_matrices(self, validation = False):
         print("Computing kernel matrices")
         for fold_id in range(self.n_folds):
             for n_idx, n in enumerate(self.n_range):
@@ -524,12 +544,14 @@ class quantum_experiment_mpi:
                 X_test = c * X_test
 
                 # TODO: rename everywhere
-                n_dim=n, data_train=X_train, data_test=X_test
+                n_dim, data_train, data_test = n, X_train, X_test
 
                 bsp_qc = self.make_bsp(n_dim)
 
-                indices_list_train = list(combinations(range(1, len(data_train) + 1), 2))  # Index pairs list of training data for kernel matrix calculation.
-                indices_list_test  = list(product(range(1, len(data_test) + 1),range(1, len(data_train) + 1)))  # Index pairs list of testing data for kernel matrix calculation
+                indices_list_train_full = list(combinations(range(1, len(data_train) + 1), 2))  # Index pairs list of training data for kernel matrix calculation.
+                indices_list_test_full  = list(product(range(1, len(data_test) + 1),range(1, len(data_train) + 1)))  # Index pairs list of testing data for kernel matrix calculation
+                indices_list_train = self.data_partition(indices_list_train_full)
+                indices_list_test  = self.data_partition(indices_list_test_full)
 
                 circuit = self.build_qsvm_qc(bsp_qc,n_dim, data_train[0], data_train[0])
                 converter = CircuitToEinsum(circuit, dtype='complex128', backend='cupy')
@@ -546,15 +568,54 @@ class quantum_experiment_mpi:
 
                 # Compute the kernel matrices
                 new_kernel_matrix_train = self.kernel_matrix_tnsm(data_train, data_train, exp, operand_train, indices_list_train, options, mode='train')
-                # Store it in self.tnsm_kernel_matrices_train for current fold_id and n_idx, considering it's originally an empty dictionary
+                new_kernel_matrix_test  = self.kernel_matrix_tnsm(data_test, data_train, exp, operand_test, indices_list_test, options, mode=None)
+
+                # Store it in self.tnsm_kernel_matrices_train/test for current fold_id and n_idx, considering it's originally an empty dictionary
                 if fold_id not in self.tnsm_kernel_matrices_train:
                     self.tnsm_kernel_matrices_train[fold_id] = {}
                 self.tnsm_kernel_matrices_train[fold_id][n_idx] = new_kernel_matrix_train
-                new_kernel_matrix_test  = self.kernel_matrix_tnsm(data_test, data_train, exp, operand_test, indices_list_test, options, mode=None)
+                
                 if fold_id not in self.tnsm_kernel_matrices_test:
                     self.tnsm_kernel_matrices_test[fold_id] = {}
                 self.tnsm_kernel_matrices_test[fold_id][n_idx] = new_kernel_matrix_test
 
+    
+    def merge_partial_kernel_matrices(self, all_partial_kernel_matrices):
+        """
+        Merge kernel matrices from all ranks and store them in self.tnsm_kernel_matrices_train/test.
+        """
+        for fold_id in range(self.n_folds):
+            for n_idx, n in enumerate(self.n_range):
+                if fold_id not in self.tnsm_kernel_matrices_train:
+                    self.tnsm_kernel_matrices_train[fold_id] = {}
+                if fold_id not in self.tnsm_kernel_matrices_test:
+                    self.tnsm_kernel_matrices_test[fold_id] = {}
+                self.tnsm_kernel_matrices_train[fold_id][n_idx] = -(self.size-1)*np.eye(self.m) # Makes sure that diagonal is 1 when summing all ranks
+                self.tnsm_kernel_matrices_test[fold_id][n_idx] = np.zeros((self.m, self.data[fold_id]['X_test'].shape[0]))
+
+                for rank in range(self.size):
+                    self.tnsm_kernel_matrices_train[fold_id][n_idx] += all_partial_kernel_matrices[rank][0][fold_id][n_idx]
+                    self.tnsm_kernel_matrices_test[fold_id][n_idx] += all_partial_kernel_matrices[rank][1][fold_id][n_idx]
+
+    def export_all_kernel_matrices():
+        for fold_id in range(self.n_folds):
+            for n_idx, n in enumerate(self.n_range):
+                X_train = self.data[fold_id]['X_train'][:, :n]
+                y_train = self.data[fold_id]['Y_train']
+                if validation:
+                    X_test = self.data[fold_id]['X_val'][:, :n]
+                    y_test = self.data[fold_id]['Y_val']
+                else:
+                    X_test = self.data[fold_id]['X_test'][:, :n]
+                    y_test = self.data[fold_id]['Y_test']
+
+                # Use optimized bandwidth parameters
+                current_bandwidth_a = self.bandwidth_a[fold_id, n_idx]
+                current_bandwidth_alpha = self.bandwidth_alpha[fold_id, n_idx]
+                c = current_bandwidth_a * np.power(float(n), -current_bandwidth_alpha)
+                X_train = c * X_train
+                X_test = c * X_test
+                
                 # Export to file
                 self.export_kernel_matrices(new_kernel_matrix_train, method=self.method, fold_id=fold_id, n=n, is_train=True,
                                                     bandwidth_a=current_bandwidth_a, bandwidth_alpha=current_bandwidth_alpha)
