@@ -4,6 +4,7 @@ from sklearn.metrics import confusion_matrix
 import numpy as np
 import pdb
 from tools import *
+from mpi4py import MPI
 
 from qiskit import QuantumCircuit
 from qiskit.circuit import ParameterVector
@@ -350,17 +351,51 @@ class quantum_experiment_mpi:
         self.clf = self.initialize_classifier(kernel=kernel)
 
         self.C = np.zeros((self.n_folds, self.n_range.shape[0]))
-        self.bandwidth_a = np.ones((self.n_folds, self.n_range.shape[0]))
+        self.bandwidth_a = np.zeros((self.n_folds, self.n_range.shape[0]))
         self.bandwidth_alpha = np.zeros((self.n_folds, self.n_range.shape[0]))
         
-        self.tnsm_kernel_matrices_train = {} # [fold_id][n] = kernel_matrix
-        self.tnsm_kernel_matrices_test = {}
+        self.tnsm_kernel_matrices_train = {} # [fold_id][n_idx] = kernel_matrix[x,x]
+        self.tnsm_kernel_matrices_test = {} # [fold_id][n_idx] = kernel_matrix[y,x]
 
     def get_kernel_matrices(self, validation = False):
         """
         Returns kernel matrices, needed for comm.gather().
         """
         return [self.tnsm_kernel_matrices_train, self.tnsm_kernel_matrices_test]
+
+    def get_parameters(self):
+        """
+        Returns parameters, needed for comm.gather().
+        """
+        return [self.C, self.bandwidth_a, self.bandwidth_alpha]
+        
+    def merge_partial_kernel_matrices(self, all_partial_kernel_matrices):
+        """
+        Merge kernel matrices from all folds+ranks and store them in self.tnsm_kernel_matrices_train/test.
+        """
+        for fold_id in range(self.n_folds):
+            for n_idx, n in enumerate(self.n_range):
+                if fold_id not in self.tnsm_kernel_matrices_train:
+                    self.tnsm_kernel_matrices_train[fold_id] = {}
+                if fold_id not in self.tnsm_kernel_matrices_test:
+                    self.tnsm_kernel_matrices_test[fold_id] = {}
+                self.tnsm_kernel_matrices_train[fold_id][n_idx] = -(self.size-1)*np.eye(self.m) # Makes sure that diagonal is 1 when summing all ranks
+                self.tnsm_kernel_matrices_test[fold_id][n_idx] = np.zeros((self.data[fold_id]['X_test'].shape[0],self.m))
+
+                for rank in range(self.size):
+                    self.tnsm_kernel_matrices_train[fold_id][n_idx] += all_partial_kernel_matrices[rank][0][fold_id][n_idx]
+                    self.tnsm_kernel_matrices_test[fold_id][n_idx] += all_partial_kernel_matrices[rank][1][fold_id][n_idx]
+
+    def merge_parameters(self, all_parameters):
+        """
+        Merge parameters from all folds+ranks and store them in self.C, self.bandwidth_a, self.bandwidth_alpha.
+        """
+        for fold_id in range(self.n_folds):
+            for n_idx, n in enumerate(self.n_range):
+                for rank in range(self.size):
+                    self.C[fold_id, n_idx] += all_parameters[rank][0][fold_id, n_idx]
+                    self.bandwidth_a[fold_id, n_idx] += all_parameters[rank][1][fold_id, n_idx]
+                    self.bandwidth_alpha[fold_id, n_idx] += all_parameters[rank][2][fold_id, n_idx]
 
     def create_directories(self):
         os.makedirs(self.path_2_export_confusion_matrices, exist_ok=True)
@@ -464,66 +499,84 @@ class quantum_experiment_mpi:
             
         return kernel_matrix
 
-    def optimize_parameters(self):
+    def optimize_parameters(self, calls = 100):
         """
-        Optimize C, bandwidth_a, and bandwidth_alpha for every fold and every n in n_range using Bayesian optimization.
+        Optimize C, bandwidth_a, and bandwidth_alpha for every fold and every n in n_range using MPI.
+        Each rank handles a subset of tasks based on self.rank and self.size.
         """
-
         # Define the search space for Bayesian optimization
         space = [
             Real(1, 100.0, name='C'),               # Regularization parameter
-            Real(0.1, 10.0, name='bandwidth_a'),      # Bandwidth scaling factor
-            Real(0.0, 3.0, name='bandwidth_alpha')    # Bandwidth exponent
+            Real(0.1, 10.0, name='bandwidth_a'),    # Bandwidth scaling factor
+            Real(0.0, 3.0, name='bandwidth_alpha')  # Bandwidth exponent
         ]
 
-        # Iterate over each fold and each n in n_range
-        for fold_id in range(self.n_folds):
-            for n_idx, n in enumerate(self.n_range):
-                X_train = self.data[fold_id]['X_train'][:, :n]
-                y_train = self.data[fold_id]['Y_train']
-                X_val = self.data[fold_id]['X_val'][:, :n]
-                y_val = self.data[fold_id]['Y_val']
+        # Distribute (fold_id, n_idx) pairs among ranks
+        tasks = [(fold_id, n_idx) for fold_id in range(self.n_folds) for n_idx in range(len(self.n_range))]
+        local_tasks = tasks[self.rank::self.size]  # Each rank gets a subset of tasks
 
-                # Define the objective function for Bayesian optimization
-                @use_named_args(space)
-                def objective(**params):
-                    C = round(params['C'], 2)
-                    bandwidth_a = round(params['bandwidth_a'], 2)
-                    bandwidth_alpha = round(params['bandwidth_alpha'], 2)
+        for fold_id, n_idx in local_tasks:
+            n = self.n_range[n_idx]
+            X_train = self.data[fold_id]['X_train'][:, :n]
+            y_train = self.data[fold_id]['Y_train']
+            X_val = self.data[fold_id]['X_val'][:, :n]
+            y_val = self.data[fold_id]['Y_val']
 
-                    # Rescale the data with the bandwidth parameters
-                    c = bandwidth_a * np.power(float(n), -bandwidth_alpha)
-                    X_train_scaled = c * X_train
-                    X_val_scaled = c * X_val
+            # Define the objective function for Bayesian optimization
+            @use_named_args(space)
+            def objective(**params):
+                C = round(params['C'], 2)
+                bandwidth_a = round(params['bandwidth_a'], 2)
+                bandwidth_alpha = round(params['bandwidth_alpha'], 2)
 
-                    # Compute kernel matrices
-                    self.compute_kernel_matrices(n_dim=n, data_train=X_train_scaled, data_test=X_val_scaled)
+                # Rescale the data with the bandwidth parameters
+                c = bandwidth_a * np.power(float(n), -bandwidth_alpha)
+                X_train_scaled = c * X_train
+                X_val_scaled = c * X_val
 
-                    kernel_train = self.tnsm_kernel_matrices_train[fold_id][n_idx]
-                    kernel_test = self.tnsm_kernel_matrices_test[fold_id][n_idx]
+                # Compute kernel matrices
+                self.compute_full_kernel_matrices(n_dim=n, data_train=X_train_scaled, data_test=X_val_scaled)
 
-                    # Train the classifier
-                    clf = self.initialize_classifier(kernel=self.kernel, C=C)
-                    clf.fit(kernel_train, y_train)
+                # Train the classifier
+                clf = self.initialize_classifier(kernel=self.kernel, C=C)
+                clf.fit(self.tnsm_kernel_matrix_train, y_train)
 
-                    # Evaluate on validation data
-                    val_score = clf.score(kernel_test, y_val)
-                    print(f"For C={C}, bandwidth_a={bandwidth_a}, bandwidth_alpha={bandwidth_alpha} -> val_score={val_score}")
-                    return -val_score  # Minimize the negative validation accuracy
+                # Evaluate on validation data
+                val_score = clf.score(self.tnsm_kernel_matrix_test, y_val)
+                return -val_score  # Minimize the negative validation accuracy
 
-                # Run Bayesian optimization
-                res = gp_minimize(objective, space, n_calls=100, random_state=self.random_state)
+            # Run Bayesian optimization
+            res = gp_minimize(objective, space, n_calls=calls, random_state=self.random_state)
 
-                # Store the optimized parameters
-                self.C[fold_id, n_idx] = round(res.x[0], 2)
-                self.bandwidth_a[fold_id, n_idx] = round(res.x[1], 2)
-                self.bandwidth_alpha[fold_id, n_idx] = round(res.x[2], 2)
+            self.C[fold_id, n_idx] = round(res.x[0], 2)
+            self.bandwidth_a[fold_id, n_idx] = round(res.x[1], 2)
+            self.bandwidth_alpha[fold_id, n_idx] = round(res.x[2], 2)
+    
+    def compute_full_kernel_matrices(self, n_dim, data_train, data_test):
+        # Used in optimize_parameters
+        bsp_qc = self.make_bsp(n_dim)
 
-                print(f"Fold {fold_id + 1}, n = {n}: Optimized C = {self.C[fold_id, n_idx]}, "
-                      f"bandwidth_a = {self.bandwidth_a[fold_id, n_idx]}, "
-                      f"bandwidth_alpha = {self.bandwidth_alpha[fold_id, n_idx]}")
+        indices_list_train = list(combinations(range(1, len(data_train) + 1), 2))  # Index pairs list of training data for kernel matrix calculation.
+        indices_list_test  = list(product(range(1, len(data_test) + 1),range(1, len(data_train) + 1)))  # Index pairs list of testing data for kernel matrix calculation
 
-    def compute_partial_kernel_matrices(self, validation = False):
+        circuit = self.build_qsvm_qc(bsp_qc,n_dim, data_train[0], data_train[0])
+        converter = CircuitToEinsum(circuit, dtype='complex128', backend='cupy')
+        a = str(0).zfill(n_dim)
+        exp, oper = converter.amplitude(a)
+
+        operand_train = self.data_to_operand(n_dim,oper,data_train,data_train,indices_list_train)
+        operand_test  = self.data_to_operand(n_dim,oper,data_test,data_train,indices_list_test)
+        #print("The total number of the operands:", int(len(operand_train) + len(operand_test)))
+        oper = operand_train[0]
+        options = NetworkOptions(blocking="auto")
+        network = Network(exp, *oper,options=options)
+        path, info = network.contract_path()
+
+        # Compute the kernel matrix for training and testing data
+        self.tnsm_kernel_matrix_train = self.kernel_matrix_tnsm(data_train, data_train, exp, operand_train, indices_list_train, options, mode='train')
+        self.tnsm_kernel_matrix_test  = self.kernel_matrix_tnsm(data_test, data_train, exp, operand_test, indices_list_test, options, mode=None)
+
+    def compute_partial_kernel_matrices(self, validation = False, partial=True):
         print("Computing kernel matrices")
         for fold_id in range(self.n_folds):
             for n_idx, n in enumerate(self.n_range):
@@ -549,9 +602,13 @@ class quantum_experiment_mpi:
                 bsp_qc = self.make_bsp(n_dim)
 
                 indices_list_train_full = list(combinations(range(1, len(data_train) + 1), 2))  # Index pairs list of training data for kernel matrix calculation.
-                indices_list_test_full  = list(product(range(1, len(data_test) + 1),range(1, len(data_train) + 1)))  # Index pairs list of testing data for kernel matrix calculation
-                indices_list_train = self.data_partition(indices_list_train_full)
-                indices_list_test  = self.data_partition(indices_list_test_full)
+                indices_list_test_full  = list(product(range(1, len(data_test) + 1),range(1, len(data_train) + 1)))  # Index pairs list of testing data for kernel matrix calculation.
+                if partial:
+                    indices_list_train = self.data_partition(indices_list_train_full)
+                    indices_list_test  = self.data_partition(indices_list_test_full)
+                else:
+                    indices_list_train = indices_list_train_full
+                    indices_list_test  = indices_list_test_full # Just so I can use these method in optimize_parameters for the whole matrix computation
 
                 circuit = self.build_qsvm_qc(bsp_qc,n_dim, data_train[0], data_train[0])
                 converter = CircuitToEinsum(circuit, dtype='complex128', backend='cupy')
@@ -570,7 +627,7 @@ class quantum_experiment_mpi:
                 new_kernel_matrix_train = self.kernel_matrix_tnsm(data_train, data_train, exp, operand_train, indices_list_train, options, mode='train')
                 new_kernel_matrix_test  = self.kernel_matrix_tnsm(data_test, data_train, exp, operand_test, indices_list_test, options, mode=None)
 
-                # Store it in self.tnsm_kernel_matrices_train/test for current fold_id and n_idx, considering it's originally an empty dictionary
+                # Store it in self.tnsm_kernel_matrices_train/test for current fold_id and n_idx, originally an empty dictionary
                 if fold_id not in self.tnsm_kernel_matrices_train:
                     self.tnsm_kernel_matrices_train[fold_id] = {}
                 self.tnsm_kernel_matrices_train[fold_id][n_idx] = new_kernel_matrix_train
@@ -580,24 +637,7 @@ class quantum_experiment_mpi:
                 self.tnsm_kernel_matrices_test[fold_id][n_idx] = new_kernel_matrix_test
 
     
-    def merge_partial_kernel_matrices(self, all_partial_kernel_matrices):
-        """
-        Merge kernel matrices from all ranks and store them in self.tnsm_kernel_matrices_train/test.
-        """
-        for fold_id in range(self.n_folds):
-            for n_idx, n in enumerate(self.n_range):
-                if fold_id not in self.tnsm_kernel_matrices_train:
-                    self.tnsm_kernel_matrices_train[fold_id] = {}
-                if fold_id not in self.tnsm_kernel_matrices_test:
-                    self.tnsm_kernel_matrices_test[fold_id] = {}
-                self.tnsm_kernel_matrices_train[fold_id][n_idx] = -(self.size-1)*np.eye(self.m) # Makes sure that diagonal is 1 when summing all ranks
-                self.tnsm_kernel_matrices_test[fold_id][n_idx] = np.zeros((self.m, self.data[fold_id]['X_test'].shape[0]))
-
-                for rank in range(self.size):
-                    self.tnsm_kernel_matrices_train[fold_id][n_idx] += all_partial_kernel_matrices[rank][0][fold_id][n_idx]
-                    self.tnsm_kernel_matrices_test[fold_id][n_idx] += all_partial_kernel_matrices[rank][1][fold_id][n_idx]
-
-    def export_all_kernel_matrices():
+    def export_all_kernel_matrices(self, validation = False):
         for fold_id in range(self.n_folds):
             for n_idx, n in enumerate(self.n_range):
                 X_train = self.data[fold_id]['X_train'][:, :n]
@@ -617,9 +657,9 @@ class quantum_experiment_mpi:
                 X_test = c * X_test
                 
                 # Export to file
-                self.export_kernel_matrices(new_kernel_matrix_train, method=self.method, fold_id=fold_id, n=n, is_train=True,
+                self.export_kernel_matrices(self.tnsm_kernel_matrices_train[fold_id][n_idx], method=self.method, fold_id=fold_id, n=n, is_train=True,
                                                     bandwidth_a=current_bandwidth_a, bandwidth_alpha=current_bandwidth_alpha)
-                self.export_kernel_matrices(new_kernel_matrix_test, method=self.method, fold_id=fold_id, n=n, is_train=False,
+                self.export_kernel_matrices(self.tnsm_kernel_matrices_test[fold_id][n_idx], method=self.method, fold_id=fold_id, n=n, is_train=False,
                                                     bandwidth_a=current_bandwidth_a, bandwidth_alpha=current_bandwidth_alpha)
 
     def perform_classification(self, info=True, validation=False, export=True):
@@ -654,9 +694,6 @@ class quantum_experiment_mpi:
                 c = current_bandwidth_a * np.power(float(n), -current_bandwidth_alpha)
                 X_train = c * X_train
                 X_test = c * X_test
-
-                # Compute kernel matrices
-                self.compute_kernel_matrices(n_dim=n, data_train=X_train, data_test=X_test)
 
                 # Use optimized C
                 current_C = self.C[fold_id, n_idx]
@@ -710,8 +747,4 @@ class quantum_experiment_mpi:
     def export_kernel_matrices(self, km, bandwidth_a, bandwidth_alpha, method, fold_id, n, is_train):
         self.create_directories()
         np.save(self.path_2_export_kernel_matrices+get_kernel_matrix_filename(method=self.method, fold_id=fold_id, n=n, is_train=is_train, class_1=self.class_1, class_2=self.class_2, random_state=self.random_state, train=self.train, val = self.val, test=self.test, bandwidth_a=bandwidth_a, bandwidth_alpha=bandwidth_alpha),km)
-
-    def run(self):
-        self.optimize_parameters()
-        self.compute_kernel_matrices()
-        self.perform_classification()   
+ 

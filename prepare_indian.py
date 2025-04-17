@@ -278,7 +278,7 @@ class prepare_indian_pines_with_splits:
             })
         self.folds = standardized_folds
          
-    def prepare_dataset(self, class_1, class_2, n_train=20, n_val=5, n_test=50, order=True, standardize=True, random_state=None):
+    def prepare_dataset(self, class_1, class_2, n_train=10, n_val=10, n_test=10, order=True, standardize=True, random_state=None):
         self.prepare_classes(class_1=class_1, class_2=class_2)
         self.prepare_classes_test(class_1=class_1, class_2=class_2)
         self.prepare_folds(n_train=n_train, n_val=n_val, n_test=n_test, random_state=random_state)
