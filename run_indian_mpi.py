@@ -53,7 +53,7 @@ path_2_figures = path_2_setup + 'figures/'
 
 
 # Prepare the dataset
-n_train, n_val, n_test = 50, 50, 100
+n_train, n_val, n_test = 10, 10, 10
 pines = prepare_indian_pines_with_splits()
 pines.prepare_dataset(class_1=class_1, class_2=class_2, n_train=n_train, n_val=n_val, n_test=n_test, random_state=random_state)
 data = pines.get_dataset()
@@ -76,7 +76,7 @@ q_exp_mpi = quantum_experiment_mpi(
 
 start = time.time()
 print('Optimizing parameters')
-q_exp_mpi.optimize_parameters(calls=10)
+q_exp_mpi.optimize_parameters(calls=20)
 parameters = q_exp_mpi.get_parameters()
 all_parameters = comm.gather(parameters, root=root)
 if rank == root:
@@ -86,7 +86,7 @@ start = time.time()
 if rank == root:
     print(f"Running parallel quantum kernel computation with {size} nodes.")
     print(f"data_train shape: {data_train.shape}")
-q_exp_mpi.compute_partial_kernel_matrices()
+q_exp_mpi.compute_partial_kernel_matrices(validation=True)
 partial_kernel_matrices = q_exp_mpi.get_kernel_matrices()
 all_partial_kernel_matrices = comm.gather(partial_kernel_matrices, root=root)
 
@@ -103,6 +103,7 @@ if rank == root:
     q_exp_mpi.merge_partial_kernel_matrices(all_partial_kernel_matrices)
     q_exp_mpi.merge_parameters(all_parameters)
     print("Merging completed")
+    print("Merged matrices: ", q_exp_mpi.get_kernel_matrices())
     print("Merged parameters: ", q_exp_mpi.get_parameters())
     print("Total preparation time: ", time.time() - start)  
     
@@ -121,6 +122,7 @@ if rank == root:
 
     for i in range(selected_folds):
         plt.scatter(q_exp_mpi.folds_accs_train[:,0], q_exp_mpi.folds_accs_train[:,i+1], marker='.', s=80, label=f'fold_{i}')
+        plt.plot(q_exp_mpi.folds_accs_train[:,0], q_exp_mpi.folds_accs_train[:,i+1], linestyle='dotted')
     plt.title(f'{data_filename}_{quantum_experiment_filename}_train_acc', fontsize=9)
     plt.xlabel('n')
     plt.ylabel('Train Acc')
@@ -129,6 +131,7 @@ if rank == root:
     plt.close()
     for i in range(selected_folds):
         plt.scatter(q_exp_mpi.folds_accs_test[:,0], q_exp_mpi.folds_accs_test[:,i+1], marker='.', s=80, label=f'fold_{i}')
+        plt.plot(q_exp_mpi.folds_accs_test[:,0], q_exp_mpi.folds_accs_test[:,i+1], linestyle='dotted')
     plt.title(f'{data_filename}_{quantum_experiment_filename}_test_acc', fontsize=9)
     plt.xlabel('n')
     plt.ylabel('Test Acc')

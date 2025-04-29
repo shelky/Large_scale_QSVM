@@ -354,7 +354,10 @@ class quantum_experiment_mpi:
         self.bandwidth_a = np.zeros((self.n_folds, self.n_range.shape[0]))
         self.bandwidth_alpha = np.zeros((self.n_folds, self.n_range.shape[0]))
         
+        self.current_kernel_matrix_train = None # used in optimize_parameters
+        self.current_kernel_matrix_test = None
         self.tnsm_kernel_matrices_train = {} # [fold_id][n_idx] = kernel_matrix[x,x]
+        self.tnsm_kernel_matrices_val = {} # [fold_id][n_idx] = kernel_matrix[y,x]
         self.tnsm_kernel_matrices_test = {} # [fold_id][n_idx] = kernel_matrix[y,x]
 
     def get_kernel_matrices(self, validation = False):
@@ -392,6 +395,9 @@ class quantum_experiment_mpi:
         """
         for fold_id in range(self.n_folds):
             for n_idx, n in enumerate(self.n_range):
+                self.C[fold_id, n_idx] = 0
+                self.bandwidth_a[fold_id, n_idx] = 0
+                self.bandwidth_alpha[fold_id, n_idx] = 0
                 for rank in range(self.size):
                     self.C[fold_id, n_idx] += all_parameters[rank][0][fold_id, n_idx]
                     self.bandwidth_a[fold_id, n_idx] += all_parameters[rank][1][fold_id, n_idx]
@@ -539,15 +545,17 @@ class quantum_experiment_mpi:
 
                 # Train the classifier
                 clf = self.initialize_classifier(kernel=self.kernel, C=C)
-                clf.fit(self.tnsm_kernel_matrix_train, y_train)
+                clf.fit(self.current_kernel_matrix_train, y_train)
 
                 # Evaluate on validation data
-                val_score = clf.score(self.tnsm_kernel_matrix_test, y_val)
+                val_score = clf.score(self.current_kernel_matrix_test, y_val)
+                
+                #print(f"Rank {self.rank} - Fold {fold_id + 1}, n = {n}: Optimizing C = {C}, bandwidth_a = {bandwidth_a}, bandwidth_alpha = {bandwidth_alpha}, val_score = {val_score}")
                 return -val_score  # Minimize the negative validation accuracy
 
             # Run Bayesian optimization
             res = gp_minimize(objective, space, n_calls=calls, random_state=self.random_state)
-
+            print("Best parameters for fold_id:", fold_id, "n_idx:", n_idx, "C:", res.x[0], "bandwidth_a:", res.x[1], "bandwidth_alpha:", res.x[2], "val_score:", -res.fun)
             self.C[fold_id, n_idx] = round(res.x[0], 2)
             self.bandwidth_a[fold_id, n_idx] = round(res.x[1], 2)
             self.bandwidth_alpha[fold_id, n_idx] = round(res.x[2], 2)
@@ -573,8 +581,8 @@ class quantum_experiment_mpi:
         path, info = network.contract_path()
 
         # Compute the kernel matrix for training and testing data
-        self.tnsm_kernel_matrix_train = self.kernel_matrix_tnsm(data_train, data_train, exp, operand_train, indices_list_train, options, mode='train')
-        self.tnsm_kernel_matrix_test  = self.kernel_matrix_tnsm(data_test, data_train, exp, operand_test, indices_list_test, options, mode=None)
+        self.current_kernel_matrix_train = self.kernel_matrix_tnsm(data_train, data_train, exp, operand_train, indices_list_train, options, mode='train')
+        self.current_kernel_matrix_test  = self.kernel_matrix_tnsm(data_test, data_train, exp, operand_test, indices_list_test, options, mode=None)
 
     def compute_partial_kernel_matrices(self, validation = False, partial=True):
         print("Computing kernel matrices")
