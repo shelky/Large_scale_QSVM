@@ -78,10 +78,9 @@ start = time.time()
 print('Optimizing parameters')
 q_exp_mpi.optimize_parameters(calls=20)
 parameters = q_exp_mpi.get_parameters()
-all_parameters = comm.gather(parameters, root=root)
-if rank == root:
-    print("All parameters:", all_parameters)
+all_parameters = comm.allgather(parameters)
 print("Time for optimization: ", time.time() - start)
+q_exp_mpi.merge_parameters(all_parameters)
 start = time.time()
 if rank == root:
     print(f"Running parallel quantum kernel computation with {size} nodes.")
@@ -89,6 +88,7 @@ if rank == root:
 q_exp_mpi.compute_partial_kernel_matrices(validation=True)
 partial_kernel_matrices = q_exp_mpi.get_kernel_matrices()
 all_partial_kernel_matrices = comm.gather(partial_kernel_matrices, root=root)
+print("All partial kernel matrices: ", all_partial_kernel_matrices)
 
 if rank == root:
     print("Time for parallel quantum kernel computation: ", time.time() - start)
@@ -101,7 +101,6 @@ if rank == root:
             print(f"n: {n}, train shape: {kernel_matrix_train.shape}, test shape: {kernel_matrix_test.shape}")
     print("Merging kernel matrices and parameters")
     q_exp_mpi.merge_partial_kernel_matrices(all_partial_kernel_matrices)
-    q_exp_mpi.merge_parameters(all_parameters)
     print("Merging completed")
     print("Merged matrices: ", q_exp_mpi.get_kernel_matrices())
     print("Merged parameters: ", q_exp_mpi.get_parameters())
@@ -156,6 +155,7 @@ if rank == root:
             class_2=class_2, 
             ns=n_range
         )
+        q_exp.set_parameters(parameters)
         q_exp.compute_partial_kernel_matrices()
         print("Time for serial quantum kernel computation: ", time.time() - start)
         print("Printing difference between the two:")

@@ -378,11 +378,11 @@ class quantum_experiment_mpi:
         """
         for fold_id in range(self.n_folds):
             for n_idx, n in enumerate(self.n_range):
-                if fold_id not in self.tnsm_kernel_matrices_train:
-                    self.tnsm_kernel_matrices_train[fold_id] = {}
-                if fold_id not in self.tnsm_kernel_matrices_test:
-                    self.tnsm_kernel_matrices_test[fold_id] = {}
-                self.tnsm_kernel_matrices_train[fold_id][n_idx] = -(self.size-1)*np.eye(self.m) # Makes sure that diagonal is 1 when summing all ranks
+                #if fold_id not in self.tnsm_kernel_matrices_train:
+                #    self.tnsm_kernel_matrices_train[fold_id] = {}
+                #if fold_id not in self.tnsm_kernel_matrices_test:
+                #    self.tnsm_kernel_matrices_test[fold_id] = {}
+                self.tnsm_kernel_matrices_train[fold_id][n_idx] = -(self.size-1)*np.eye(self.m) 
                 self.tnsm_kernel_matrices_test[fold_id][n_idx] = np.zeros((self.data[fold_id]['X_test'].shape[0],self.m))
 
                 for rank in range(self.size):
@@ -616,7 +616,7 @@ class quantum_experiment_mpi:
                     indices_list_test  = self.data_partition(indices_list_test_full)
                 else:
                     indices_list_train = indices_list_train_full
-                    indices_list_test  = indices_list_test_full # Just so I can use these method in optimize_parameters for the whole matrix computation
+                    indices_list_test  = indices_list_test_full # Just so I can use this method in optimize_parameters for the whole matrix computation (edit: I have an ad-hoc function for it now)
 
                 circuit = self.build_qsvm_qc(bsp_qc,n_dim, data_train[0], data_train[0])
                 converter = CircuitToEinsum(circuit, dtype='complex128', backend='cupy')
