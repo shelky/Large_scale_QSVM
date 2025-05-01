@@ -15,6 +15,7 @@ from cupy.cuda import nccl
 from cupy.cuda.runtime import getDeviceCount
 from mpi4py import MPI
 import matplotlib.pyplot as plt
+import pdb
 
 from prepare_indian import *
 from classical_experiment import classical_experiment
@@ -57,7 +58,17 @@ n_train, n_val, n_test = 10, 10, 10
 pines = prepare_indian_pines_with_splits()
 pines.prepare_dataset(class_1=class_1, class_2=class_2, n_train=n_train, n_val=n_val, n_test=n_test, random_state=random_state)
 data = pines.get_dataset()
-data_train = data[0]['X_train']
+data = data[:selected_folds]
+
+if rank == root:
+    for i, split in enumerate(data):
+        print(f"Fold {i}:")
+        print(f"X_train first 30 features: {split['X_train'][:, :30]}")
+        print(f"Y_train: {split['Y_train']}")
+        print(f"X_val first 30 features: {split['X_val'][:, :30]}")
+        print(f"Y_val: {split['Y_val']}")
+        print(f"X_test first 30 features: {split['X_test'][:, :30]}")
+        print(f"Y_test: {split['Y_test']}")
 
 q_exp_mpi = quantum_experiment_mpi(
     comm=comm,
@@ -84,11 +95,10 @@ q_exp_mpi.merge_parameters(all_parameters)
 start = time.time()
 if rank == root:
     print(f"Running parallel quantum kernel computation with {size} nodes.")
-    print(f"data_train shape: {data_train.shape}")
 q_exp_mpi.compute_partial_kernel_matrices(validation=True)
 partial_kernel_matrices = q_exp_mpi.get_kernel_matrices()
 all_partial_kernel_matrices = comm.gather(partial_kernel_matrices, root=root)
-print("All partial kernel matrices: ", all_partial_kernel_matrices)
+#print("All partial kernel matrices: ", all_partial_kernel_matrices)
 
 if rank == root:
     print("Time for parallel quantum kernel computation: ", time.time() - start)
@@ -125,6 +135,7 @@ if rank == root:
     plt.title(f'{data_filename}_{quantum_experiment_filename}_train_acc', fontsize=9)
     plt.xlabel('n')
     plt.ylabel('Train Acc')
+    plt.ylim(0, 1) 
     plt.legend(loc='lower right')
     plt.savefig(f'{path_2_figures}{data_filename}_{quantum_experiment_filename}_train_acc.png')
     plt.close()
@@ -134,6 +145,7 @@ if rank == root:
     plt.title(f'{data_filename}_{quantum_experiment_filename}_test_acc', fontsize=9)
     plt.xlabel('n')
     plt.ylabel('Test Acc')
+    plt.ylim(0, 1) 
     plt.legend(loc='lower right')
     plt.savefig(f'{path_2_figures}{data_filename}_{quantum_experiment_filename}_test_acc.png')
     plt.close()

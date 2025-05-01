@@ -93,6 +93,7 @@ class prepare_indian_pines:
                 "X_train": X_train, "Y_train": Y_train,
                 "X_test": X_test, "Y_test": Y_test,
             })
+        # Update self.folds with the standardized data
         self.folds = standardized_folds
          
     def prepare_dataset(self, class_1, class_2, n_splits=5, order=True, standardize=True, shuffle=True, random_state=None, fraction=1):
@@ -120,7 +121,7 @@ class prepare_indian_pines:
         return(reduced_folds)
     
 class prepare_indian_pines_with_splits:
-    def __init__(self, path: str = 'data/Indian Pines/indiana_fold_', fold_id_max=4):
+    def __init__(self, random_state=0, path: str = 'data/Indian Pines/indiana_fold_', fold_id_max=4):
         self.path = path 
         self.fold_id_max = fold_id_max
 
@@ -128,6 +129,7 @@ class prepare_indian_pines_with_splits:
         self.tests_gt = []
         self.Xs_all = []
         self.Ys_all = []
+        self.random_state = random_state
         for fold_id in range(self.fold_id_max):
             test = np.load(path+str(fold_id)+'/test.npy')
             test = test.reshape((test.shape[0]*test.shape[1], test.shape[2]))
@@ -200,35 +202,47 @@ class prepare_indian_pines_with_splits:
             self.Xs_2.append(self.prepare_classes_fold(class_1=class_1, class_2=class_2, fold_id=fold_id)[2])
             self.Ys_2.append(self.prepare_classes_fold(class_1=class_1, class_2=class_2, fold_id=fold_id)[3])
 
-    def prepare_folds(self, n_train=20, n_val=5, n_test=50, random_state=None):
+    def prepare_folds(self, n_train=20, n_val=5, n_test=50):
         self.folds = []
         for fold_id in range(self.fold_id_max):
             X1 = self.Xs_1[fold_id]
             X2 = self.Xs_2[fold_id]
             Y1 = self.Ys_1[fold_id]
             Y2 = self.Ys_2[fold_id]
-            X_tv = np.concatenate([X1,X2],axis=0)
-            Y_tv = np.concatenate([Y1,Y2], axis=0)
-            m = X_tv.shape[0]
+            X_tv = np.concatenate([X1, X2], axis=0)
+            Y_tv = np.concatenate([Y1, Y2], axis=0)
 
-            # Train/Val split
-            if(n_train<=0.8*m):
-                X_train, X_val, y_train, y_val = train_test_split(X_tv, Y_tv, train_size=n_train/m,test_size=n_val/m,stratify=Y_tv, random_state=random_state)
-            else:
-                ratio = 1-n_train/m
-                X_train, X_val, y_train, y_val = train_test_split(X_tv, Y_tv, test_size=ratio,stratify=Y_tv, random_state=random_state)
-            
+            # Ensure n_train + n_val does not exceed the available data
+            if n_train + n_val > X_tv.shape[0]:
+                raise ValueError(f"Requested n_train ({n_train}) + n_val ({n_val}) exceeds available data ({X_tv.shape[0]}).")
+
+            # Shuffle the data
+            rng = np.random.default_rng(seed=self.random_state)
+            indices = rng.permutation(X_tv.shape[0])
+            X_tv = X_tv[indices]
+            Y_tv = Y_tv[indices]
+
+            # Stratified train/val split
+            sss_train_val = StratifiedShuffleSplit(n_splits=1, train_size=n_train, test_size=n_val, random_state=self.random_state)
+            for train_index, val_index in sss_train_val.split(X_tv, Y_tv):
+                X_train, X_val = X_tv[train_index], X_tv[val_index]
+                y_train, y_val = Y_tv[train_index], Y_tv[val_index]
+
             # Test split
-            test_fraction = n_test / self.X_tests[fold_id].shape[0]
-            if test_fraction > 1:
-                print('ERROR: too many test examples requested: ', n_test, ' (max ', self.X_tests[fold_id].shape[0], ')')
-                return
-            sss = StratifiedShuffleSplit(n_splits=1, test_size=test_fraction, random_state=random_state)
+            X_test_full = self.X_tests[fold_id]
+            Y_test_full = self.Y_tests[fold_id]
 
-            # Perform the split
-            for train_index, test_index in sss.split(self.X_tests[fold_id], self.Y_tests[fold_id]):
-                X_test = self.X_tests[fold_id][test_index]
-                y_test = self.Y_tests[fold_id][test_index]
+            # Ensure n_test does not exceed the available test data
+            if n_test > X_test_full.shape[0]:
+                raise ValueError(f"Requested n_test ({n_test}) exceeds available test data ({X_test_full.shape[0]}).")
+
+            # Stratified test split
+            sss_test = StratifiedShuffleSplit(n_splits=1, test_size=n_test, random_state=self.random_state)
+            for _, test_index in sss_test.split(X_test_full, Y_test_full):
+                X_test = X_test_full[test_index]
+                y_test = Y_test_full[test_index]
+
+            # Append the fold
             self.folds.append({
                 "X_train": X_train, "Y_train": y_train,
                 "X_val": X_val, "Y_val": y_val,
@@ -269,7 +283,7 @@ class prepare_indian_pines_with_splits:
             Y_test = fold['Y_test']
 
             X_train = scaler.fit_transform(X_train)  # Fit on train, transform train
-            X_val = scaler.transform(X_val)  # Fit on train, transform train
+            X_val = scaler.transform(X_val)  # Transform validation using the same scaler
             X_test = scaler.transform(X_test)  # Transform test using the same scaler
             standardized_folds.append({
                 "X_train": X_train, "Y_train": Y_train,
@@ -278,10 +292,10 @@ class prepare_indian_pines_with_splits:
             })
         self.folds = standardized_folds
          
-    def prepare_dataset(self, class_1, class_2, n_train=10, n_val=10, n_test=10, order=True, standardize=True, random_state=None):
+    def prepare_dataset(self, class_1, class_2, n_train=10, n_val=10, n_test=10, order=True, standardize=True):
         self.prepare_classes(class_1=class_1, class_2=class_2)
         self.prepare_classes_test(class_1=class_1, class_2=class_2)
-        self.prepare_folds(n_train=n_train, n_val=n_val, n_test=n_test, random_state=random_state)
+        self.prepare_folds(n_train=n_train, n_val=n_val, n_test=n_test)
         if(order): self.order_columns_by_variance()
         if(standardize): self.standardize()
 

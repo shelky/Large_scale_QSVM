@@ -9,7 +9,7 @@
 
 # configure node and process count on DEEP
 #SBATCH --partition=dp-dam
-#SBATCH --nodes=12
+#SBATCH --nodes=1
 #SBATCH --ntasks-per-node=1
 #if needed #SBATCH --cpus-per-task=96
 #SBATCH --exclusive
