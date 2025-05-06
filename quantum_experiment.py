@@ -541,24 +541,52 @@ class quantum_experiment_mpi:
                 X_val_scaled = c * X_val
 
                 # Compute kernel matrices
-                self.compute_full_kernel_matrices(n_dim=n, data_train=X_train_scaled, data_test=X_val_scaled)
+                kernel_train, kernel_test = self.compute_full_kernel_matrices(n_dim=n, data_train=X_train_scaled, data_test=X_val_scaled)
 
                 # Train the classifier
                 clf = self.initialize_classifier(kernel=self.kernel, C=C)
-                clf.fit(self.current_kernel_matrix_train, y_train)
+                clf.fit(kernel_train, y_train)
 
                 # Evaluate on validation data
-                val_score = clf.score(self.current_kernel_matrix_test, y_val)
+                val_score = clf.score(kernel_test, y_val)
                 
-                #print(f"Rank {self.rank} - Fold {fold_id + 1}, n = {n}: Optimizing C = {C}, bandwidth_a = {bandwidth_a}, bandwidth_alpha = {bandwidth_alpha}, val_score = {val_score}")
+                print(f"Rank {self.rank} - Fold {fold_id + 1}, n = {n}: Optimizing C = {C}, bandwidth_a = {bandwidth_a}, bandwidth_alpha = {bandwidth_alpha}, val_score = {val_score}")
                 return -val_score  # Minimize the negative validation accuracy
 
             # Run Bayesian optimization
             res = gp_minimize(objective, space, n_calls=calls, random_state=self.random_state)
             print("Best parameters for fold_id:", fold_id, "n_idx:", n_idx, "C:", res.x[0], "bandwidth_a:", res.x[1], "bandwidth_alpha:", res.x[2], "val_score:", -res.fun)
+            
             self.C[fold_id, n_idx] = round(res.x[0], 2)
             self.bandwidth_a[fold_id, n_idx] = round(res.x[1], 2)
             self.bandwidth_alpha[fold_id, n_idx] = round(res.x[2], 2)
+        
+            if(False):
+                # Recompute kernel matrices with optimal parameters
+                n = self.n_range[n_idx]
+                X_train = self.data[fold_id]['X_train'][:, :n]
+                y_train = self.data[fold_id]['Y_train']
+                X_val = self.data[fold_id]['X_val'][:, :n]
+                y_val = self.data[fold_id]['Y_val']
+
+                # Use optimized bandwidth parameters
+                current_bandwidth_a = self.bandwidth_a[fold_id, n_idx]
+                current_bandwidth_alpha = self.bandwidth_alpha[fold_id, n_idx]
+                c = current_bandwidth_a * np.power(float(n), -current_bandwidth_alpha)
+                X_train_scaled = c * X_train
+                X_val_scaled = c * X_val
+
+                # Recompute kernel matrices
+                kernel_train, kernel_val = self.compute_full_kernel_matrices(n_dim=n, data_train=X_train_scaled, data_test=X_val_scaled)
+
+                # Recompute val_score
+                clf = self.initialize_classifier(kernel=self.kernel, C=self.C[fold_id, n_idx])
+                clf.fit(kernel_train, y_train)
+                val_score = clf.score(kernel_val, y_val)
+                print(f"Rank {self.rank} - Recomputed val_score for fold {fold_id + 1}, n = {n}: val_score = {val_score}")
+                print("Recomputed kernel matrix for training data for fold_id:", fold_id, "n_idx:", n_idx, "is ", kernel_train)
+                print("Recomputed kernel matrix for validation data for fold_id:", fold_id, "n_idx:", n_idx, "is ", kernel_val)
+
     
     def compute_full_kernel_matrices(self, n_dim, data_train, data_test):
         # Used in optimize_parameters
@@ -583,6 +611,7 @@ class quantum_experiment_mpi:
         # Compute the kernel matrix for training and testing data
         self.current_kernel_matrix_train = self.kernel_matrix_tnsm(data_train, data_train, exp, operand_train, indices_list_train, options, mode='train')
         self.current_kernel_matrix_test  = self.kernel_matrix_tnsm(data_test, data_train, exp, operand_test, indices_list_test, options, mode=None)
+        return self.current_kernel_matrix_train, self.current_kernel_matrix_test
 
     def compute_partial_kernel_matrices(self, validation = False, partial=True):
         print("Computing kernel matrices")

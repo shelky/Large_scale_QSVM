@@ -54,21 +54,12 @@ path_2_figures = path_2_setup + 'figures/'
 
 
 # Prepare the dataset
-n_train, n_val, n_test = 10, 10, 10
-pines = prepare_indian_pines_with_splits()
-pines.prepare_dataset(class_1=class_1, class_2=class_2, n_train=n_train, n_val=n_val, n_test=n_test, random_state=random_state)
+n_train, n_val, n_test = 50, 50, 100
+pines = prepare_indian_pines_with_splits(random_state=random_state)
+pines.prepare_dataset(class_1=class_1, class_2=class_2, n_train=n_train, n_val=n_val, n_test=n_test)
 data = pines.get_dataset()
 data = data[:selected_folds]
-
-if rank == root:
-    for i, split in enumerate(data):
-        print(f"Fold {i}:")
-        print(f"X_train first 30 features: {split['X_train'][:, :30]}")
-        print(f"Y_train: {split['Y_train']}")
-        print(f"X_val first 30 features: {split['X_val'][:, :30]}")
-        print(f"Y_val: {split['Y_val']}")
-        print(f"X_test first 30 features: {split['X_test'][:, :30]}")
-        print(f"Y_test: {split['Y_test']}")
+is_validation = False # If true, test on validation data to verify the correctness of the implementation
 
 q_exp_mpi = quantum_experiment_mpi(
     comm=comm,
@@ -87,7 +78,7 @@ q_exp_mpi = quantum_experiment_mpi(
 
 start = time.time()
 print('Optimizing parameters')
-q_exp_mpi.optimize_parameters(calls=20)
+q_exp_mpi.optimize_parameters(calls=50)
 parameters = q_exp_mpi.get_parameters()
 all_parameters = comm.allgather(parameters)
 print("Time for optimization: ", time.time() - start)
@@ -95,7 +86,7 @@ q_exp_mpi.merge_parameters(all_parameters)
 start = time.time()
 if rank == root:
     print(f"Running parallel quantum kernel computation with {size} nodes.")
-q_exp_mpi.compute_partial_kernel_matrices(validation=True)
+q_exp_mpi.compute_partial_kernel_matrices(validation=is_validation)
 partial_kernel_matrices = q_exp_mpi.get_kernel_matrices()
 all_partial_kernel_matrices = comm.gather(partial_kernel_matrices, root=root)
 #print("All partial kernel matrices: ", all_partial_kernel_matrices)
@@ -118,7 +109,7 @@ if rank == root:
     
     start = time.time()
     print("Performing classification")
-    q_exp_mpi.perform_classification()
+    q_exp_mpi.perform_classification(validation=is_validation)
     print("Time for classification: ", time.time() - start)
 
     # Plot the results for the best parameters
