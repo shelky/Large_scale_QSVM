@@ -5,11 +5,11 @@
 #SBATCH --account=sdlrs
 #SBATCH --output=output/jobs/job_%j.out
 #SBATCH --error=output/jobs/job_%j.err
-#SBATCH --time=3:00:00
+#SBATCH --time=05:30:00
 
 # configure node and process count on DEEP
 #SBATCH --partition=dp-dam
-#SBATCH --nodes=14
+#SBATCH --nodes=4
 #SBATCH --ntasks-per-node=1
 #if needed #SBATCH --cpus-per-task=96
 #SBATCH --exclusive
@@ -26,7 +26,7 @@ ml CUDA/12
 ml mpi4py/3.1.4
 ml scikit-learn/1.3.1
 
-# Add local Python installation to PATH
+# Add local Python installation to PATH (if needed)
 #export PATH="/p/home/jusers/delilbasic1/deep/.local/share/uv/python/cpython-3.10.16-linux-x86_64-gnu/bin/python3.10:$PATH"
 
 # Set environment variables for MPI
@@ -42,5 +42,6 @@ source .deep_cutn/bin/activate
 #pip install -r deep_requirements.txt
 
 # Run your Python script
-srun --partition=dp-dam python run_indian_mpi.py
-#srun --partition=dp-dam python run_indian.py
+#srun --partition=dp-dam python run_indian_bandwidth.py
+#srun --partition=dp-dam python run_indian_no_bandwidth.py
+srun --partition=dp-dam python run_indian_bandwidth_full_features.py

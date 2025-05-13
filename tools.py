@@ -39,3 +39,12 @@ def get_kernel_matrix_filename(method, fold_id, n, is_train, class_1, class_2, r
     #    filename += '_C_' + str(C)
     filename += '.npy'
     return(filename)
+
+def get_parameters_filename(method, class_1, class_2, random_state, train, val, test, n_digits=3, class_digits=2):
+    filename = method + '_dim_' + str(train) + '_' + str(val) + '_' + str(test) + '_randomstate_' + str(random_state) + '_classes_' + format_number(class_1, digits=class_digits) + '_' + format_number(class_2, digits=class_digits)
+    #if method == 'quantum':
+    #    filename += '_a_' + str(bandwidth_a) + '_alpha_' + str(bandwidth_alpha)
+    #else:
+    #    filename += '_C_' + str(C)
+    filename += '.npy'
+    return(filename)

@@ -1,12 +1,35 @@
 # Large-scale QSVM in remote sensing
 
-TO DO
+## Kernel implementation
 
-## Run scripts
+* `classical_experiment.py`: classical kernel.
+* `quantum_experiment.py`: quantum kernel.
 
-`python -m venv .cutn-qsvm`
+## Experiment scripts
+
+Script names are in the format `run_DATASET_EXPERIMENT.py`:
+* `DATASET` = \[`indian`, `methane`\]
+* `EXPERIMENT` = \[`no_bandwidth`, `bandwidth`, `bandwidth_full_features`\]
+
+Experiments performed are:
+
+* `no_bandwidth`: no bandwidth-based data scaling, feature selection.
+* `bandwidth`: bandwidth-based data scaling, feature selection.
+* `bandwidth_full_features`: bandwidth-based data scaling, full features.
+
+## Results
+
+Dedicated folder for each experiment.
+
+Each folder contains:
+* `figures`: relevant plots.
+* `results`: computed results for each dataset (`indian`, `methane`), pretty self-explanatory. 
+    - `dim_Xt_Xv_Y` indicates results for number of training, validation, test samples = \[Xt, Xv, Y\].
+    - `n_N` indicates results for selected number of features N.
 
 ## Algorithm
+
+To update.
 
 ```mermaid
 graph TD;

@@ -322,10 +322,12 @@ class quantum_experiment:
 
 # Creating new class for not breaking the original code, will eventually merge TODO
 class quantum_experiment_mpi:
-    def __init__(self, comm, rank, size, dataset, random_state, train, val, test, data, class_1, class_2, ns, kernel='precomputed', method='quantum'):
-        self.path_2_export_confusion_matrices = f'results/{dataset}/confusion_matrices/'
-        self.path_2_export_kernel_matrices = f'results/{dataset}/kernel_matrices/'
-        self.path_2_export_accuracies = f'results/{dataset}/accuracies/'
+    def __init__(self, comm, rank, size, dataset, random_state, train, val, test, data, class_1, class_2, ns, kernel='precomputed', method='quantum', bandwidth = True, path_2_setup = ''):
+        self.path_2_setup = path_2_setup
+        self.path_2_export_confusion_matrices = path_2_setup + f'results/{dataset}/confusion_matrices/'
+        self.path_2_export_kernel_matrices = path_2_setup + f'results/{dataset}/kernel_matrices/'
+        self.path_2_export_accuracies = path_2_setup + f'results/{dataset}/accuracies/'
+        self.path_2_export_parameters = path_2_setup + f'results/{dataset}/parameters/'
         
         self.comm = comm
         self.rank = rank
@@ -353,6 +355,7 @@ class quantum_experiment_mpi:
         self.C = np.zeros((self.n_folds, self.n_range.shape[0]))
         self.bandwidth_a = np.zeros((self.n_folds, self.n_range.shape[0]))
         self.bandwidth_alpha = np.zeros((self.n_folds, self.n_range.shape[0]))
+        self.bandwidth = bandwidth
         
         self.current_kernel_matrix_train = None # used in optimize_parameters
         self.current_kernel_matrix_test = None
@@ -396,17 +399,19 @@ class quantum_experiment_mpi:
         for fold_id in range(self.n_folds):
             for n_idx, n in enumerate(self.n_range):
                 self.C[fold_id, n_idx] = 0
-                self.bandwidth_a[fold_id, n_idx] = 0
+                self.bandwidth_a[fold_id, n_idx] = 0 if self.bandwidth else 1
                 self.bandwidth_alpha[fold_id, n_idx] = 0
                 for rank in range(self.size):
                     self.C[fold_id, n_idx] += all_parameters[rank][0][fold_id, n_idx]
-                    self.bandwidth_a[fold_id, n_idx] += all_parameters[rank][1][fold_id, n_idx]
-                    self.bandwidth_alpha[fold_id, n_idx] += all_parameters[rank][2][fold_id, n_idx]
+                    if self.bandwidth:
+                        self.bandwidth_a[fold_id, n_idx] += all_parameters[rank][1][fold_id, n_idx]
+                        self.bandwidth_alpha[fold_id, n_idx] += all_parameters[rank][2][fold_id, n_idx]
 
     def create_directories(self):
         os.makedirs(self.path_2_export_confusion_matrices, exist_ok=True)
         os.makedirs(self.path_2_export_kernel_matrices, exist_ok=True)
         os.makedirs(self.path_2_export_accuracies, exist_ok=True)
+        os.makedirs(self.path_2_export_parameters, exist_ok=True)
 
     def initialize_classifier(self, kernel='precomputed', C=1):
         clf = SVC(kernel=kernel, C=C)
@@ -511,11 +516,16 @@ class quantum_experiment_mpi:
         Each rank handles a subset of tasks based on self.rank and self.size.
         """
         # Define the search space for Bayesian optimization
-        space = [
-            Real(1, 100.0, name='C'),               # Regularization parameter
-            Real(0.1, 10.0, name='bandwidth_a'),    # Bandwidth scaling factor
-            Real(0.0, 3.0, name='bandwidth_alpha')  # Bandwidth exponent
-        ]
+        if self.bandwidth:
+            space = [
+                Real(1, 100.0, name='C'),               # Regularization parameter
+                Real(0.1, 10.0, name='bandwidth_a'),    # Bandwidth scaling factor
+                Real(0.0, 3.0, name='bandwidth_alpha')  # Bandwidth exponent
+            ]
+        else:   
+            space = [
+                Real(1, 100.0, name='C'),               # Regularization parameter
+            ]
 
         # Distribute (fold_id, n_idx) pairs among ranks
         tasks = [(fold_id, n_idx) for fold_id in range(self.n_folds) for n_idx in range(len(self.n_range))]
@@ -532,8 +542,8 @@ class quantum_experiment_mpi:
             @use_named_args(space)
             def objective(**params):
                 C = round(params['C'], 2)
-                bandwidth_a = round(params['bandwidth_a'], 2)
-                bandwidth_alpha = round(params['bandwidth_alpha'], 2)
+                bandwidth_a = round(params['bandwidth_a'], 2) if 'bandwidth_a' in params else 1.0
+                bandwidth_alpha = round(params['bandwidth_alpha'], 2) if 'bandwidth_alpha' in params else 0.0
 
                 # Rescale the data with the bandwidth parameters
                 c = bandwidth_a * np.power(float(n), -bandwidth_alpha)
@@ -555,11 +565,11 @@ class quantum_experiment_mpi:
 
             # Run Bayesian optimization
             res = gp_minimize(objective, space, n_calls=calls, random_state=self.random_state)
-            print("Best parameters for fold_id:", fold_id, "n_idx:", n_idx, "C:", res.x[0], "bandwidth_a:", res.x[1], "bandwidth_alpha:", res.x[2], "val_score:", -res.fun)
-            
             self.C[fold_id, n_idx] = round(res.x[0], 2)
-            self.bandwidth_a[fold_id, n_idx] = round(res.x[1], 2)
-            self.bandwidth_alpha[fold_id, n_idx] = round(res.x[2], 2)
+            if self.bandwidth:
+                print("Best parameters for fold_id:", fold_id, "n_idx:", n_idx, "C:", res.x[0], "bandwidth_a:", res.x[1], "bandwidth_alpha:", res.x[2], "val_score:", -res.fun)
+                self.bandwidth_a[fold_id, n_idx] = round(res.x[1], 2)
+                self.bandwidth_alpha[fold_id, n_idx] = round(res.x[2], 2)
         
             if(False):
                 # Recompute kernel matrices with optimal parameters
@@ -765,6 +775,7 @@ class quantum_experiment_mpi:
         if export:
             self.export_accuracies(is_train=True, bandwidth_a=None, bandwidth_alpha=None)
             self.export_accuracies(is_train=False, bandwidth_a=None, bandwidth_alpha=None)
+            self.export_parameters()
         
     def export_confusion_matrix(self, method, fold_id, n, bandwidth_a, bandwidth_alpha, is_train=True):
         self.create_directories()
@@ -784,4 +795,7 @@ class quantum_experiment_mpi:
     def export_kernel_matrices(self, km, bandwidth_a, bandwidth_alpha, method, fold_id, n, is_train):
         self.create_directories()
         np.save(self.path_2_export_kernel_matrices+get_kernel_matrix_filename(method=self.method, fold_id=fold_id, n=n, is_train=is_train, class_1=self.class_1, class_2=self.class_2, random_state=self.random_state, train=self.train, val = self.val, test=self.test, bandwidth_a=bandwidth_a, bandwidth_alpha=bandwidth_alpha),km)
- 
+    
+    def export_parameters(self):
+        self.create_directories()
+        np.save(self.path_2_export_parameters+get_parameters_filename(method=self.method, class_1=self.class_1, class_2=self.class_2, random_state=self.random_state, train=self.train, val = self.val, test=self.test),[self.C,self.bandwidth_a,self.bandwidth_alpha])

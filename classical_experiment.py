@@ -9,11 +9,13 @@ from tools import *
 
 #------------------------------------------
 class classical_experiment:
-    def __init__(self, dataset, random_state, train, val, test, data, class_1, class_2, ns, kernel='rbf'):
+    def __init__(self, dataset, random_state, train, val, test, data, class_1, class_2, ns, kernel='rbf', path_2_setup=''):
         self.dataset = dataset
-        self.path_2_export_confusion_matrices = f'results/{dataset}/confusion_matrices/'
-        self.path_2_export_kernel_matrices = f'results/{dataset}/kernel_matrices/'
-        self.path_2_export_accuracies = f'results/{dataset}/accuracies/'
+        self.path_2_setup = path_2_setup
+        self.path_2_export_confusion_matrices = path_2_setup + f'results/{dataset}/confusion_matrices/'
+        self.path_2_export_kernel_matrices = path_2_setup + f'results/{dataset}/kernel_matrices/'
+        self.path_2_export_accuracies = path_2_setup + f'results/{dataset}/accuracies/'
+        self.path_2_export_parameters = path_2_setup + f'results/{dataset}/parameters/'
 
         self.class_1 = class_1
         self.class_2 = class_2
@@ -43,6 +45,7 @@ class classical_experiment:
         os.makedirs(self.path_2_export_confusion_matrices, exist_ok=True)
         os.makedirs(self.path_2_export_kernel_matrices, exist_ok=True)
         os.makedirs(self.path_2_export_accuracies, exist_ok=True)
+        os.makedirs(self.path_2_export_parameters, exist_ok=True)
 
     def optimize_parameters(self):
         # Define the search space for Bayesian optimization
@@ -123,6 +126,7 @@ class classical_experiment:
                     self.export_kernel_matrices(method=self.method, fold_id=fold_id, n=n, is_train=False)
                     self.export_confusion_matrix(method=self.method, fold_id=fold_id, n=n, is_train=True)
                     self.export_confusion_matrix(method=self.method, fold_id=fold_id, n=n, is_train=False)
+                    self.export_parameters()
 
             folds_accs_train[:, fold_id + 1] = np.array(acc_train)
             folds_accs_test[:, fold_id + 1] = np.array(acc_test)
@@ -155,6 +159,9 @@ class classical_experiment:
         else:
             km = self.kernel_matrix_test
         np.save(self.path_2_export_kernel_matrices+get_kernel_matrix_filename(method=self.method, fold_id=fold_id, n=n, is_train=is_train, class_1=self.class_1, class_2=self.class_2, random_state=self.random_state, train=self.train, val = self.val, test=self.test, C=self.C),km)
+
+    def export_parameters(self):
+        np.save(self.path_2_export_parameters+get_parameters_filename(method=self.method, class_1=self.class_1, class_2=self.class_2, random_state=self.random_state, train=self.train, val = self.val, test=self.test),[self.C,self.gamma])
 
     def run(self):
         self.optimize_parameters()
