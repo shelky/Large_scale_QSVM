@@ -36,7 +36,7 @@ random_state = 0
 compare_serial = False
 
 # Set the list of qubits which we analyze
-n_range = np.array([224])
+n_range = np.array([200])
 
 # Set experiment parameters
 dataset = 'indian'
@@ -68,13 +68,16 @@ data = pines.get_dataset()
 data = data[:selected_folds]
 for i, fold in enumerate(data):
     print(f"Fold {i}:")
-    print(f"  X_train shape: {fold['x_train'].shape}")
-    print(f"  X_val shape: {fold['x_val'].shape}")
-    print(f"  X_test shape: {fold['x_test'].shape}")
-    print(f"  y_train shape: {fold['y_train'].shape}")
-    print(f"  y_val shape: {fold['y_val'].shape}")
-    print(f"  y_test shape: {fold['y_test'].shape}")
-pdb.set_trace()
+    print(f"  X_train shape: {fold['X_train'].shape}")
+    print(f"  X_val shape: {fold['X_val'].shape}")
+    print(f"  X_test shape: {fold['X_test'].shape}")
+    print(f"  y_train shape: {fold['Y_train'].shape}")
+    print(f"  y_val shape: {fold['Y_val'].shape}")
+    print(f"  y_test shape: {fold['Y_test'].shape}")
+    
+if fold['X_train'].shape[1] > n_range.max():
+    raise ValueError(f"n_range exceeds the number of features in the dataset. n_range: {n_range.max()}, features: {fold['X_train'].shape[1]}")
+
 is_validation = False # If true, test on validation data, to verify the correctness of the implementation
 force_run = False # If true, run the experiment even if the results are already present
 run_quantum = True # If true, run the quantum experiment
