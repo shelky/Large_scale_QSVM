@@ -158,7 +158,6 @@ if not os.path.exists(path_2_export_accuracies + quantum_accuracy_filename) or f
 
     if rank == root:
         print("Time for parallel quantum kernel computation: ", time.time() - start)
-        q_exp_mpi.export_all_kernel_matrices()
         for i in range(len(partial_kernel_matrices[0])):
             print(f"Fold {i}:")
             for n_index, n in enumerate(n_range):
@@ -171,6 +170,8 @@ if not os.path.exists(path_2_export_accuracies + quantum_accuracy_filename) or f
         print("Merged matrices: ", q_exp_mpi.get_kernel_matrices())
         print("Merged parameters: ", q_exp_mpi.get_parameters())
         print("Total preparation time: ", time.time() - start)  
+        
+        q_exp_mpi.export_all_kernel_matrices()
         
         start = time.time()
         print("Performing classification")
