@@ -6,7 +6,8 @@ import pdb
 from tools import *
 from mpi4py import MPI
 
-from qiskit import QuantumCircuit
+from qiskit import QuantumCircuit, transpile
+from qiskit.quantum_info import Statevector
 from qiskit.circuit import ParameterVector
 from cuquantum import *
 from itertools import combinations,product
@@ -15,6 +16,7 @@ import cupy as cp
 from skopt import gp_minimize
 from skopt.space import Real
 from skopt.utils import use_named_args
+import time
 
 
 #------------------------------------------
@@ -328,6 +330,7 @@ class quantum_experiment_mpi:
         self.path_2_export_kernel_matrices = path_2_setup + f'results/{dataset}/kernel_matrices/'
         self.path_2_export_accuracies = path_2_setup + f'results/{dataset}/accuracies/'
         self.path_2_export_parameters = path_2_setup + f'results/{dataset}/parameters/'
+        self.path_2_export_kernel_matrices_time = path_2_setup + f'results/{dataset}/kernel_matrices_time/'
         
         self.comm = comm
         self.rank = rank
@@ -362,20 +365,39 @@ class quantum_experiment_mpi:
         self.tnsm_kernel_matrices_train = {} # [fold_id][n_idx] = kernel_matrix[x,x]
         self.tnsm_kernel_matrices_val = {} # [fold_id][n_idx] = kernel_matrix[y,x]
         self.tnsm_kernel_matrices_test = {} # [fold_id][n_idx] = kernel_matrix[y,x]
+        self.qiskit_kernel_matrices_train = {} # [fold_id][n_idx] = kernel_matrix[x,x]
+        self.qiskit_kernel_matrices_val = {} # [fold_id][n_idx] = kernel_matrix[y,x]
+        self.qiskit_kernel_matrices_test = {} # [fold_id][n_idx] = kernel_matrix[y,x]
+        self.tnsm_kernel_matrices_train_time = {} # [fold_id][n_idx] = kernel_matrix[x,x]
+        self.tnsm_kernel_matrices_val_time = {} # [fold_id][n_idx] = kernel_matrix[y,x]
+        self.tnsm_kernel_matrices_test_time = {} # [fold_id][n_idx] = kernel_matrix[y,x]
+        self.qiskit_kernel_matrices_train_time = {} # [fold_id][n_idx] = kernel_matrix[x,x]
+        self.qiskit_kernel_matrices_val_time = {} # [fold_id][n_idx] = kernel_matrix[y,x]
+        self.qiskit_kernel_matrices_test_time = {} # [fold_id][n_idx] = kernel_matrix[y,x]
+
 
     def get_kernel_matrices(self, validation = False):
         """
         Returns kernel matrices, needed for comm.gather().
         """
-        return [self.tnsm_kernel_matrices_train, self.tnsm_kernel_matrices_test]
+        return [self.tnsm_kernel_matrices_train, self.tnsm_kernel_matrices_test, self.qiskit_kernel_matrices_train, self.qiskit_kernel_matrices_test]
+
+    def get_kernel_matrices_time(self, validation = False):
+        return [self.tnsm_kernel_matrices_train_time, self.tnsm_kernel_matrices_test_time, self.qiskit_kernel_matrices_train_time, self.qiskit_kernel_matrices_test_time]
+
 
     def get_parameters(self):
         """
         Returns parameters, needed for comm.gather().
         """
         return [self.C, self.bandwidth_a, self.bandwidth_alpha]
+
+    def set_parameters(self, parameters):
+        self.C = parameters[0]
+        self.bandwidth_a = parameters[1]
+        self.bandwidth_alpha = parameters[2]
         
-    def merge_partial_kernel_matrices(self, all_partial_kernel_matrices):
+    def merge_partial_kernel_matrices(self, all_partial_kernel_matrices, qiskit=False):
         """
         Merge kernel matrices from all folds+ranks and store them in self.tnsm_kernel_matrices_train/test.
         """
@@ -387,10 +409,39 @@ class quantum_experiment_mpi:
                 #    self.tnsm_kernel_matrices_test[fold_id] = {}
                 self.tnsm_kernel_matrices_train[fold_id][n_idx] = -(self.size-1)*np.eye(self.m) 
                 self.tnsm_kernel_matrices_test[fold_id][n_idx] = np.zeros((self.data[fold_id]['X_test'].shape[0],self.m))
+                if qiskit:
+                    self.qiskit_kernel_matrices_train[fold_id][n_idx] = -(self.size-1)*np.eye(self.m) 
+                    self.qiskit_kernel_matrices_test[fold_id][n_idx] = np.zeros((self.data[fold_id]['X_test'].shape[0],self.m))
 
                 for rank in range(self.size):
                     self.tnsm_kernel_matrices_train[fold_id][n_idx] += all_partial_kernel_matrices[rank][0][fold_id][n_idx]
                     self.tnsm_kernel_matrices_test[fold_id][n_idx] += all_partial_kernel_matrices[rank][1][fold_id][n_idx]
+                    if qiskit:
+                        self.qiskit_kernel_matrices_train[fold_id][n_idx] += all_partial_kernel_matrices[rank][2][fold_id][n_idx]
+                        self.qiskit_kernel_matrices_test[fold_id][n_idx] += all_partial_kernel_matrices[rank][3][fold_id][n_idx]
+
+    def merge_partial_kernel_matrices_time(self, all_partial_kernel_matrices_time, qiskit=False):
+        """
+        Merge kernel matrices from all folds+ranks and store them in self.tnsm_kernel_matrices_train/test.
+        """
+        for fold_id in range(self.n_folds):
+            for n_idx, n in enumerate(self.n_range):
+                #if fold_id not in self.tnsm_kernel_matrices_train:
+                #    self.tnsm_kernel_matrices_train[fold_id] = {}
+                #if fold_id not in self.tnsm_kernel_matrices_test:
+                #    self.tnsm_kernel_matrices_test[fold_id] = {}
+                self.tnsm_kernel_matrices_train_time[fold_id][n_idx] = 0
+                self.tnsm_kernel_matrices_test_time[fold_id][n_idx] = 0
+                if qiskit:
+                    self.qiskit_kernel_matrices_train_time[fold_id][n_idx] = 0
+                    self.qiskit_kernel_matrices_test_time[fold_id][n_idx] = 0
+
+                for rank in range(self.size):
+                    self.tnsm_kernel_matrices_train_time[fold_id][n_idx] += all_partial_kernel_matrices_time[rank][0][fold_id][n_idx]
+                    self.tnsm_kernel_matrices_test_time[fold_id][n_idx] += all_partial_kernel_matrices_time[rank][1][fold_id][n_idx]
+                    if qiskit:
+                        self.qiskit_kernel_matrices_train_time[fold_id][n_idx] += all_partial_kernel_matrices_time[rank][2][fold_id][n_idx]
+                        self.qiskit_kernel_matrices_test_time[fold_id][n_idx] += all_partial_kernel_matrices_time[rank][3][fold_id][n_idx]
 
     def merge_parameters(self, all_parameters):
         """
@@ -510,6 +561,36 @@ class quantum_experiment_mpi:
             
         return kernel_matrix
 
+    def kernel_matrix_qiskit(self, y_t, x_t, indices_list, mode=None):
+        """
+        Calculate the kernel matrix using Qiskit.
+
+        Args:
+            y_t (numpy.ndarray): The first set of input data.
+            x_t (numpy.ndarray): The second set of input data.
+            indices_list (list): List of index pairs for kernel matrix calculation.
+            mode (str, optional): If 'train', the function will make the kernel matrix symmetric and add a diagonal of ones.
+
+        Returns:
+            np.ndarray: The computed kernel matrix.
+        """
+        
+        kernel_matrix = np.zeros((len(y_t),len(x_t)))
+        for i1, i2 in indices_list:
+            qc = self.build_qsvm_qc(self.make_bsp(len(y_t[0])), len(y_t[0]), y_t[i1-1], x_t[i2-1])
+            #backend = BasicAer.get_backend('statevector_simulator')
+            # backend = StatevectorSimulator()
+            # job = transpile(qc, backend)
+            # result = backend.run(job).result()
+            # statevector = result.get_statevector()
+            statevector = Statevector.from_instruction(qc)
+            prob0 = abs(statevector[0]) ** 2
+            kernel_matrix[i1-1][i2-1] = np.round(prob0,8)
+        if mode == 'train':
+            kernel_matrix = kernel_matrix + kernel_matrix.T+np.diag(np.ones((len(x_t))))
+            
+        return kernel_matrix
+
     def optimize_parameters(self, calls = 100):
         """
         Optimize C, bandwidth_a, and bandwidth_alpha for every fold and every n in n_range using MPI.
@@ -597,7 +678,6 @@ class quantum_experiment_mpi:
                 print("Recomputed kernel matrix for training data for fold_id:", fold_id, "n_idx:", n_idx, "is ", kernel_train)
                 print("Recomputed kernel matrix for validation data for fold_id:", fold_id, "n_idx:", n_idx, "is ", kernel_val)
 
-    
     def compute_full_kernel_matrices(self, n_dim, data_train, data_test):
         # Used in optimize_parameters
         bsp_qc = self.make_bsp(n_dim)
@@ -623,10 +703,11 @@ class quantum_experiment_mpi:
         self.current_kernel_matrix_test  = self.kernel_matrix_tnsm(data_test, data_train, exp, operand_test, indices_list_test, options, mode=None)
         return self.current_kernel_matrix_train, self.current_kernel_matrix_test
 
-    def compute_partial_kernel_matrices(self, validation = False, partial=True):
+    def compute_partial_kernel_matrices(self, validation = False, qiskit=False, cuTN=True):
         print("Computing kernel matrices")
         for fold_id in range(self.n_folds):
             for n_idx, n in enumerate(self.n_range):
+                start = time.time()
                 X_train = self.data[fold_id]['X_train'][:, :n]
                 y_train = self.data[fold_id]['Y_train']
                 if validation:
@@ -649,42 +730,72 @@ class quantum_experiment_mpi:
                 bsp_qc = self.make_bsp(n_dim)
 
                 indices_list_train_full = list(combinations(range(1, len(data_train) + 1), 2))  # Index pairs list of training data for kernel matrix calculation.
-                indices_list_test_full  = list(product(range(1, len(data_test) + 1),range(1, len(data_train) + 1)))  # Index pairs list of testing data for kernel matrix calculation.
-                if partial:
-                    indices_list_train = self.data_partition(indices_list_train_full)
-                    indices_list_test  = self.data_partition(indices_list_test_full)
-                else:
-                    indices_list_train = indices_list_train_full
-                    indices_list_test  = indices_list_test_full # Just so I can use this method in optimize_parameters for the whole matrix computation (edit: I have an ad-hoc function for it now)
+                indices_list_test_full  = list(product(range(1, len(data_test) + 1),range(1, len(data_train) + 1)))  # Index pairs list of testing data for kernel matrix calculation
+                indices_list_train = self.data_partition(indices_list_train_full)
+                indices_list_test  = self.data_partition(indices_list_test_full)
 
-                circuit = self.build_qsvm_qc(bsp_qc,n_dim, data_train[0], data_train[0])
-                converter = CircuitToEinsum(circuit, dtype='complex128', backend='cupy')
-                a = str(0).zfill(n_dim)
-                exp, oper = converter.amplitude(a)
+                if qiskit:
+                    # Compute the kernel matrix using Qiskit
+                    start_train = time.time()
+                    new_kernel_matrix_train = self.kernel_matrix_qiskit(data_train, data_train, indices_list_train, mode='train')
+                    end_train = time.time()
+                    start_test = time.time()
+                    new_kernel_matrix_test  = self.kernel_matrix_qiskit(data_test, data_train, indices_list_test, mode=None)
+                    end_test = time.time()
 
-                operand_train = self.data_to_operand(n_dim,oper,data_train,data_train,indices_list_train)
-                operand_test  = self.data_to_operand(n_dim,oper,data_test,data_train,indices_list_test)
-                #print("The total number of the operands:", int(len(operand_train) + len(operand_test)))
-                oper = operand_train[0]
-                options = NetworkOptions(blocking="auto")
-                network = Network(exp, *oper,options=options)
-                path, info = network.contract_path()
+                    # Store it in self.qiskit_kernel_matrices_train/test for current fold_id and n_idx, originally an empty dictionary
+                    if fold_id not in self.qiskit_kernel_matrices_train:
+                        self.qiskit_kernel_matrices_train[fold_id] = {}
+                        self.qiskit_kernel_matrices_train_time[fold_id] = {}
+                    self.qiskit_kernel_matrices_train[fold_id][n_idx] = new_kernel_matrix_train
+                    self.qiskit_kernel_matrices_train_time[fold_id][n_idx] = end_train - start_train
 
-                # Compute the kernel matrices
-                new_kernel_matrix_train = self.kernel_matrix_tnsm(data_train, data_train, exp, operand_train, indices_list_train, options, mode='train')
-                new_kernel_matrix_test  = self.kernel_matrix_tnsm(data_test, data_train, exp, operand_test, indices_list_test, options, mode=None)
+                    if fold_id not in self.qiskit_kernel_matrices_test:
+                        self.qiskit_kernel_matrices_test[fold_id] = {}
+                        self.qiskit_kernel_matrices_test_time[fold_id] = {}
+                    self.qiskit_kernel_matrices_test[fold_id][n_idx] = new_kernel_matrix_test
+                    self.qiskit_kernel_matrices_test_time[fold_id][n_idx] = end_test - start_test
 
-                # Store it in self.tnsm_kernel_matrices_train/test for current fold_id and n_idx, originally an empty dictionary
-                if fold_id not in self.tnsm_kernel_matrices_train:
-                    self.tnsm_kernel_matrices_train[fold_id] = {}
-                self.tnsm_kernel_matrices_train[fold_id][n_idx] = new_kernel_matrix_train
-                
-                if fold_id not in self.tnsm_kernel_matrices_test:
-                    self.tnsm_kernel_matrices_test[fold_id] = {}
-                self.tnsm_kernel_matrices_test[fold_id][n_idx] = new_kernel_matrix_test
+                if cuTN:
+                    
+                    start_all = time.time()
+                    # Compute the kernel matrix using cuTN
+                    circuit = self.build_qsvm_qc(bsp_qc,n_dim, data_train[0], data_train[0])
+                    converter = CircuitToEinsum(circuit, dtype='complex128', backend='cupy')
+                    a = str(0).zfill(n_dim)
+                    exp, oper = converter.amplitude(a)
+
+                    operand_train = self.data_to_operand(n_dim,oper,data_train,data_train,indices_list_train)
+                    operand_test  = self.data_to_operand(n_dim,oper,data_test,data_train,indices_list_test)
+                    #print("The total number of the operands:", int(len(operand_train) + len(operand_test)))
+                    oper = operand_train[0]
+                    options = NetworkOptions(blocking="auto")
+                    network = Network(exp, *oper,options=options)
+                    path, info = network.contract_path()
+
+                    # Compute the kernel matrices with timing
+                    start_train = time.time()
+                    new_kernel_matrix_train = self.kernel_matrix_tnsm(data_train, data_train, exp, operand_train, indices_list_train, options, mode='train')
+                    end_train = time.time()
+                    start_test = time.time()
+                    new_kernel_matrix_test  = self.kernel_matrix_tnsm(data_test, data_train, exp, operand_test, indices_list_test, options, mode=None)
+                    end_test = time.time()
+
+                    # Store it in self.tnsm_kernel_matrices_train/test for current fold_id and n_idx, originally an empty dictionary
+                    if fold_id not in self.tnsm_kernel_matrices_train:
+                        self.tnsm_kernel_matrices_train[fold_id] = {}
+                        self.tnsm_kernel_matrices_train_time[fold_id] = {}
+                    self.tnsm_kernel_matrices_train[fold_id][n_idx] = new_kernel_matrix_train
+                    self.tnsm_kernel_matrices_train_time[fold_id][n_idx] = end_train - start_all
+
+                    if fold_id not in self.tnsm_kernel_matrices_test:
+                        self.tnsm_kernel_matrices_test[fold_id] = {}
+                        self.tnsm_kernel_matrices_test_time[fold_id] = {}
+                    self.tnsm_kernel_matrices_test[fold_id][n_idx] = new_kernel_matrix_test
+                    self.tnsm_kernel_matrices_test_time[fold_id][n_idx] = end_test - start_test + start_train - start_all
 
     
-    def export_all_kernel_matrices(self, validation = False):
+    def export_all_kernel_matrices(self, validation = False, qiskit = False):
         for fold_id in range(self.n_folds):
             for n_idx, n in enumerate(self.n_range):
                 X_train = self.data[fold_id]['X_train'][:, :n]
@@ -708,6 +819,19 @@ class quantum_experiment_mpi:
                                                     bandwidth_a=current_bandwidth_a, bandwidth_alpha=current_bandwidth_alpha)
                 self.export_kernel_matrices(self.tnsm_kernel_matrices_test[fold_id][n_idx], method=self.method, fold_id=fold_id, n=n, is_train=False,
                                                     bandwidth_a=current_bandwidth_a, bandwidth_alpha=current_bandwidth_alpha)
+                if qiskit:
+                    self.export_kernel_matrices(self.qiskit_kernel_matrices_train[fold_id][n_idx], method=self.method, fold_id=fold_id, n=n, is_train=True,
+                                                    bandwidth_a=current_bandwidth_a, bandwidth_alpha=current_bandwidth_alpha, label='qiskit_')
+                    self.export_kernel_matrices(self.qiskit_kernel_matrices_test[fold_id][n_idx], method=self.method, fold_id=fold_id, n=n, is_train=False,
+                                                    bandwidth_a=current_bandwidth_a, bandwidth_alpha=current_bandwidth_alpha, label='qiskit_')
+
+    def export_all_kernel_matrices_time(self, validation = False, qiskit = False):
+        np.save(self.path_2_export_kernel_matrices_time + get_accuracy_filename(method=self.method, is_train=True, class_1=self.class_1, class_2=self.class_2, random_state=self.random_state, train=self.train, val = self.val, test=self.test, bandwidth_a=None, bandwidth_alpha=None),self.tnsm_kernel_matrices_train_time)
+        np.save(self.path_2_export_kernel_matrices_time + get_accuracy_filename(method=self.method, is_train=False, class_1=self.class_1, class_2=self.class_2, random_state=self.random_state, train=self.train, val = self.val, test=self.test, bandwidth_a=None, bandwidth_alpha=None),self.tnsm_kernel_matrices_test_time)
+        if qiskit:
+            np.save(self.path_2_export_kernel_matrices_time + "qiskit_" + get_accuracy_filename(method=self.method, is_train=True, class_1=self.class_1, class_2=self.class_2, random_state=self.random_state, train=self.train, val = self.val, test=self.test, bandwidth_a=None, bandwidth_alpha=None),self.qiskit_kernel_matrices_train_time)
+            np.save(self.path_2_export_kernel_matrices_time + "qiskit_" + get_accuracy_filename(method=self.method, is_train=False, class_1=self.class_1, class_2=self.class_2, random_state=self.random_state, train=self.train, val = self.val, test=self.test, bandwidth_a=None, bandwidth_alpha=None),self.qiskit_kernel_matrices_test_time)
+
 
     def perform_classification(self, info=True, validation=False, export=True):
         """
@@ -792,9 +916,9 @@ class quantum_experiment_mpi:
             accs = self.folds_accs_test
         np.save(self.path_2_export_accuracies+get_accuracy_filename(method=self.method, is_train=is_train, class_1=self.class_1, class_2=self.class_2, random_state=self.random_state, train=self.train, val = self.val, test=self.test, bandwidth_a=bandwidth_a, bandwidth_alpha=bandwidth_alpha),accs)
 
-    def export_kernel_matrices(self, km, bandwidth_a, bandwidth_alpha, method, fold_id, n, is_train):
+    def export_kernel_matrices(self, km, bandwidth_a, bandwidth_alpha, method, fold_id, n, is_train, label=''):
         self.create_directories()
-        np.save(self.path_2_export_kernel_matrices+get_kernel_matrix_filename(method=self.method, fold_id=fold_id, n=n, is_train=is_train, class_1=self.class_1, class_2=self.class_2, random_state=self.random_state, train=self.train, val = self.val, test=self.test, bandwidth_a=bandwidth_a, bandwidth_alpha=bandwidth_alpha),km)
+        np.save(self.path_2_export_kernel_matrices + label + get_kernel_matrix_filename(method=self.method, fold_id=fold_id, n=n, is_train=is_train, class_1=self.class_1, class_2=self.class_2, random_state=self.random_state, train=self.train, val = self.val, test=self.test, bandwidth_a=bandwidth_a, bandwidth_alpha=bandwidth_alpha),km)
     
     def export_parameters(self):
         self.create_directories()
