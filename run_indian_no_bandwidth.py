@@ -67,15 +67,16 @@ pines.prepare_dataset(class_1=class_1, class_2=class_2, n_train=n_train, n_val=n
 data = pines.get_dataset()
 data = data[:selected_folds]
 is_validation = False # If true, test on validation data, to verify the correctness of the implementation
-force_run = False # If true, run the experiment even if the results are already present
+force_run_classical = False # If true, run the experiment even if the results are already present
+force_run_quantum = True # If true, run the experiment even if the results are already present
 run_quantum = True # If true, run the quantum experiment
 data_filename = f'{dataset}_classes_{class_1}_{class_2}_dim_{n_train}_{n_val}_{n_test}_folds_{selected_folds}_randomstate_{random_state}'
 
 ############ Classical experiment ############
 
 if rank == root:
-    classical_accuracy_filename = get_accuracy_filename('classical', False, class_1, class_2, random_state, n_train, n_val, n_test)
-    if not os.path.exists(path_2_export_accuracies + classical_accuracy_filename) or force_run:
+    classical_accuracy_filename = get_accuracy_filename('rbf', False, class_1, class_2, random_state, n_train, n_val, n_test)
+    if not os.path.exists(path_2_export_accuracies + classical_accuracy_filename) or force_run_classical:
 
         # Run experiment
         exp_c = classical_experiment(dataset=dataset, 
@@ -122,7 +123,7 @@ if rank == root:
 ############ Quantum experiment ############
 
 quantum_accuracy_filename = get_accuracy_filename('quantum', False, class_1, class_2, random_state, n_train, n_val, n_test)
-if not os.path.exists(path_2_export_accuracies + quantum_accuracy_filename) or force_run:
+if not os.path.exists(path_2_export_accuracies + quantum_accuracy_filename) or force_run_quantum:
 
     q_exp_mpi = quantum_experiment_mpi(
         comm=comm,
