@@ -106,8 +106,8 @@ class classical_experiment:
 
                 # --------------Kernel-------------
                 # Compute kernel matrix from clf
-                self.kernel_matrix_train = self.clf.fit(X_train, y_train).decision_function(X_train)
-                self.kernel_matrix_test = self.clf.decision_function(X_test)
+                self.kernel_matrix_train = self.clf.fit(X_train, y_train).decision_function(X_train) #Wrong!
+                self.kernel_matrix_test = self.clf.decision_function(X_test) #Wrong!
 
                 # --------------Train--------------
                 self.clf.fit(X_train, y_train)

@@ -1,0 +1,44 @@
+# === How to use ===
+# import matplotlib.pyplot as plt
+# plt.style.use('path/to/matplotlib_plots.mplstyle')
+
+# === Recommended linestyles ===
+# ['-', '--', ':', '-.']
+
+
+# === Font and Math ===
+#mathtext.fontset : cm
+#font.family : serif
+#font.serif : Computer Modern
+
+# === Axes ===
+axes.titlesize : 14
+axes.labelsize : 12
+axes.grid : True
+axes.edgecolor : black
+#axes.prop_cycle : cycler('color', ['#4477AA', '#66CCEE', '#228833', '#CCBB44', '#EE6677', '#AA3377', '#BBBBBB'])
+
+# === Ticks ===
+xtick.labelsize : 10
+ytick.labelsize : 10
+
+# === Lines and Markers ===
+lines.linewidth : 2
+lines.markersize : 6
+
+# === Figure ===
+figure.figsize : 6, 4
+figure.dpi : 300  # good for publication
+
+# === Grid ===
+grid.color : gray
+grid.linestyle : --
+grid.alpha : 0.5
+
+# === Legend ===
+legend.fontsize : 10
+legend.frameon : False
+
+# === Savefig ===
+savefig.bbox : tight
+savefig.dpi : 300
