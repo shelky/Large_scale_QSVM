@@ -79,9 +79,9 @@ if fold['X_train'].shape[1] > n_range.max():
     raise ValueError(f"n_range exceeds the number of features in the dataset. n_range: {n_range.max()}, features: {fold['X_train'].shape[1]}")
 
 is_validation = False # If true, test on validation data, to verify the correctness of the implementation
-force_run_classical = False # If true, run the experiment even if the results are already present
-force_run_quantum = True # If true, run the experiment even if the results are already present
-run_quantum = True # If true, run the quantum experiment
+run_quantum = False # If true, run the quantum experiment at all
+force_run_classical = True # If true, run the experiment even if the results are already present
+force_run_quantum = False # If true, run the experiment even if the results are already present
 data_filename = f'{dataset}_classes_{class_1}_{class_2}_dim_{n_train}_{n_val}_{n_test}_folds_{selected_folds}_randomstate_{random_state}'
 
 ############ Classical experiment ############

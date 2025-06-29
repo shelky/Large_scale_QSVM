@@ -68,9 +68,9 @@ data = pines.get_dataset()
 data = data[:selected_folds]
 
 is_validation = False # If true, test on validation data, to verify the correctness of the implementation
-run_quantum = True # If true, run the quantum experiment at all
-force_run_classical = False # If true, run the experiment even if the results are already present
-force_run_quantum = True # If true, run the experiment even if the results are already present
+run_quantum = False # If true, run the quantum experiment at all
+force_run_classical = True # If true, run the experiment even if the results are already present
+force_run_quantum = False # If true, run the experiment even if the results are already present
 data_filename = f'{dataset}_classes_{class_1}_{class_2}_dim_{n_train}_{n_val}_{n_test}_folds_{selected_folds}_randomstate_{random_state}'
 
 ############ Classical experiment ############

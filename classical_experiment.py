@@ -5,6 +5,7 @@ import numpy as np
 from skopt import gp_minimize
 from skopt.space import Real
 from skopt.utils import use_named_args
+from sklearn.metrics.pairwise import rbf_kernel
 from tools import *
 
 #------------------------------------------
@@ -106,11 +107,12 @@ class classical_experiment:
 
                 # --------------Kernel-------------
                 # Compute kernel matrix from clf
-                self.kernel_matrix_train = self.clf.fit(X_train, y_train).decision_function(X_train) #Wrong!
-                self.kernel_matrix_test = self.clf.decision_function(X_test) #Wrong!
+                self.clf.fit(X_train, y_train)
+                if self.method == 'rbf': # only one we care about rn
+                    self.kernel_matrix_train = rbf_kernel(X_train, X_train, gamma=self.clf.gamma)
+                    self.kernel_matrix_test = rbf_kernel(X_test, X_train, gamma=self.clf.gamma)
 
                 # --------------Train--------------
-                self.clf.fit(X_train, y_train)
                 y_train_pred = self.clf.predict(X_train)
                 acc_train.append(self.clf.score(X_train, y_train))
                 self.confusion_matrix_train = confusion_matrix(y_train, y_train_pred)
