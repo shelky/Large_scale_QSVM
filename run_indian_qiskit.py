@@ -36,27 +36,26 @@ random_state = 0
 compare_serial = False
 
 # Set the list of qubits which we analyze
-n_range = np.array([2,3,5,10])#,20,30,50,75,100]) #smaller range for tests
+n_range = np.array([2,3,5,10,15,20])#,20,30,50,75,100]) #smaller range for tests
 
 # Set experiment parameters
 dataset = 'indian'
 class_1 = 3
 class_2 = 10
-selected_folds = 4
+selected_folds = 1
 classical_kernel = 'rbf'
 
 # Set paths
 path_2_setup = 'qiskit/'
 path_2_export_confusion_matrices = path_2_setup + 'results/'+dataset+'/confusion_matrices/'
 path_2_export_kernel_matrices = path_2_setup + 'results/'+dataset+'/kernel_matrices/'
+path_2_export_kernel_matrices_time = path_2_setup + 'results/'+dataset+'/kernel_matrices_time/'
 path_2_export_accuracies = path_2_setup + 'results/'+dataset+'/accuracies/'
 path_2_export_parameters = path_2_setup + 'results/'+dataset+'/parameters/'
 path_2_figures = path_2_setup + 'figures/'
 # Ensure directories exist
-os.makedirs(path_2_export_confusion_matrices, exist_ok=True)
 os.makedirs(path_2_export_kernel_matrices, exist_ok=True)
-os.makedirs(path_2_export_accuracies, exist_ok=True)
-os.makedirs(path_2_export_parameters, exist_ok=True)
+os.makedirs(path_2_export_kernel_matrices_time, exist_ok=True)
 os.makedirs(path_2_figures, exist_ok=True)
 
 # Prepare the dataset
@@ -102,7 +101,7 @@ if not os.path.exists(path_2_export_accuracies + quantum_accuracy_filename) or f
     start = time.time()
     if rank == root:
         print(f"Running parallel quantum kernel computation with {size} nodes.")
-    q_exp_mpi.compute_partial_kernel_matrices(validation=is_validation)
+    q_exp_mpi.compute_partial_kernel_matrices(validation=is_validation, qiskit=True)
     partial_kernel_matrices = q_exp_mpi.get_kernel_matrices()
     partial_kernel_matrices_time = q_exp_mpi.get_kernel_matrices_time()
     all_partial_kernel_matrices = comm.gather(partial_kernel_matrices, root=root)
@@ -125,8 +124,8 @@ if not os.path.exists(path_2_export_accuracies + quantum_accuracy_filename) or f
         print("Merged parameters: ", q_exp_mpi.get_parameters())
         print("Total preparation time: ", time.time() - start)  
 
-        q_exp_mpi.export_all_kernel_matrices()
-        q_exp_mpi.export_all_kernel_matrices_time()
+        q_exp_mpi.export_all_kernel_matrices(qiskit=True)
+        q_exp_mpi.export_all_kernel_matrices_time(qiskit=True)
         
         # Print self.tnsm_kernel_matrices_train_time and all other times
         times = q_exp_mpi.get_kernel_matrices_time()
@@ -151,6 +150,26 @@ if not os.path.exists(path_2_export_accuracies + quantum_accuracy_filename) or f
                 # Print actual matrices too
                 print(f"Fold {fold}, n: {n}, train matrix: {kernel_matrix_train}, test matrix: {kernel_matrix_test}")
                 print(f"Fold {fold}, n: {n}, qiskit train matrix: {qiskit_kernel_matrix_train}, qiskit test matrix: {qiskit_kernel_matrix_test}")
+
+        print("Plotting times")
+        # Plot times[0] and times[2] for each fold and n, and separately a subfigure for times[1] and times[3]
+        fig, axs = plt.subplots(2, 1, figsize=(10, 10))
+        for fold in range(selected_folds):
+            axs[0].plot(n_range, times[0][fold], label=f'Fold {fold} Train Cutn')
+            axs[0].plot(n_range, times[2][fold], label=f'Fold {fold} Train Qiskit', linestyle='--')
+            axs[1].plot(n_range, times[1][fold], label=f'Fold {fold} Test Cutn')
+            axs[1].plot(n_range, times[3][fold], label=f'Fold {fold} Test Qiskit', linestyle='--')
+        axs[0].set_title('Train Times')
+        axs[0].set_xlabel('Number of Qubits')
+        axs[0].set_ylabel('Time (s)')
+        axs[0].legend()
+        axs[1].set_title('Test Times')
+        axs[1].set_xlabel('Number of Qubits')
+        axs[1].set_ylabel('Time (s)')
+        axs[1].legend()
+        plt.tight_layout()
+        plt.savefig(path_2_figures + 'quantum_kernel_times.png')
+
                 
 else:
     print("Results already present, skipping quantum experiment.")

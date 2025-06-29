@@ -385,7 +385,6 @@ class quantum_experiment_mpi:
     def get_kernel_matrices_time(self, validation = False):
         return [self.tnsm_kernel_matrices_train_time, self.tnsm_kernel_matrices_test_time, self.qiskit_kernel_matrices_train_time, self.qiskit_kernel_matrices_test_time]
 
-
     def get_parameters(self):
         """
         Returns parameters, needed for comm.gather().
@@ -463,6 +462,7 @@ class quantum_experiment_mpi:
         os.makedirs(self.path_2_export_kernel_matrices, exist_ok=True)
         os.makedirs(self.path_2_export_accuracies, exist_ok=True)
         os.makedirs(self.path_2_export_parameters, exist_ok=True)
+        os.makedirs(self.path_2_export_kernel_matrices_time, exist_ok=True)
 
     def initialize_classifier(self, kernel='precomputed', C=1):
         clf = SVC(kernel=kernel, C=C)
