@@ -402,15 +402,25 @@ class quantum_experiment_mpi:
         """
         for fold_id in range(self.n_folds):
             for n_idx, n in enumerate(self.n_range):
-                #if fold_id not in self.tnsm_kernel_matrices_train:
-                #    self.tnsm_kernel_matrices_train[fold_id] = {}
-                #if fold_id not in self.tnsm_kernel_matrices_test:
-                #    self.tnsm_kernel_matrices_test[fold_id] = {}
-                self.tnsm_kernel_matrices_train[fold_id][n_idx] = -(self.size-1)*np.eye(self.m) 
-                self.tnsm_kernel_matrices_test[fold_id][n_idx] = np.zeros((self.data[fold_id]['X_test'].shape[0],self.m))
+                # Find the first non-None partial matrix to get the correct shape
+                shape_train = None
+                shape_test = None
+                for rank in range(self.size):
+                    partial_train = all_partial_kernel_matrices[rank][0][fold_id][n_idx]
+                    partial_test = all_partial_kernel_matrices[rank][1][fold_id][n_idx]
+                    if shape_train is None and partial_train is not None:
+                        shape_train = partial_train.shape
+                    if shape_test is None and partial_test is not None:
+                        shape_test = partial_test.shape
+                    if shape_train and shape_test:
+                        break
+
+                # Initialize with correct shapes
+                self.tnsm_kernel_matrices_train[fold_id][n_idx] = -(self.size-1)*np.eye(*shape_train)
+                self.tnsm_kernel_matrices_test[fold_id][n_idx] = np.zeros(shape_test)
                 if qiskit:
-                    self.qiskit_kernel_matrices_train[fold_id][n_idx] = -(self.size-1)*np.eye(self.m) 
-                    self.qiskit_kernel_matrices_test[fold_id][n_idx] = np.zeros((self.data[fold_id]['X_test'].shape[0],self.m))
+                    self.qiskit_kernel_matrices_train[fold_id][n_idx] = -(self.size-1)*np.eye(*shape_train)
+                    self.qiskit_kernel_matrices_test[fold_id][n_idx] = np.zeros(shape_test)
 
                 for rank in range(self.size):
                     self.tnsm_kernel_matrices_train[fold_id][n_idx] += all_partial_kernel_matrices[rank][0][fold_id][n_idx]

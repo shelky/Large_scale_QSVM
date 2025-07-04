@@ -36,7 +36,7 @@ random_state = 0
 compare_serial = False
 
 # Set the list of qubits which we analyze
-n_range = np.array([2,3,5,10,20,30,50,75,100,150,200]) #smaller range for tests
+n_range = np.array([2,3,5,10,20,30,50,75,100]) #smaller range for tests
 
 # Set experiment parameters
 dataset = 'methane'
@@ -76,7 +76,7 @@ for f in range(selected_folds):
     print(f"{data[f]['X_train'], data[f]['Y_train']}")
 
 is_validation = False # If true, test on validation data, to verify the correctness of the implementation
-run_quantum = False # If true, run the quantum experiment at all
+run_quantum = True # If true, run the quantum experiment at all
 force_run_classical = True # If true, run the experiment even if the results are already present
 force_run_quantum = True # If true, run the experiment even if the results are already present
 data_filename = f'{dataset}_classes_{class_1}_{class_2}_dim_{n_train}_{n_val}_{n_test}_folds_{selected_folds}_randomstate_{random_state}'
