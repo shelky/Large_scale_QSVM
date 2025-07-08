@@ -44,6 +44,7 @@ class_1 = 0 # Classes numbers JUST for file names, it's only 2 classes anyway
 class_2 = 1
 selected_folds = 5
 classical_kernel = 'rbf'
+optimization_calls = 100
 
 # Set paths
 path_2_setup = 'bandwidth/'
@@ -61,7 +62,7 @@ os.makedirs(path_2_export_parameters, exist_ok=True)
 os.makedirs(path_2_figures, exist_ok=True)
 
 # Prepare the dataset
-n_train, n_val, n_test = 68, 34, 68 # These are JUST for file names, we take full splits anyway (numbers are approximate but not fixed)
+n_train, n_val, n_test = 68, 34, 68 # These are JUST for file names, we take full splits anyway (real values are close to these)
 methane = prepare_methane_with_splits(random_state=random_state)
 methane.prepare_dataset()
 data = methane.get_dataset()
@@ -153,7 +154,7 @@ if run_quantum and (not os.path.exists(path_2_export_accuracies + quantum_accura
 
     start = time.time()
     print('Optimizing parameters')
-    q_exp_mpi.optimize_parameters(calls=50)
+    q_exp_mpi.optimize_parameters(calls=optimization_calls)
     parameters = q_exp_mpi.get_parameters()
     all_parameters = comm.allgather(parameters)
     print("Time for optimization: ", time.time() - start)

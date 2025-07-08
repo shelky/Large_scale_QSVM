@@ -20,7 +20,7 @@ class prepare_methane_with_splits:
 
         for fold_id in range(1, self.fold_id_max + 1):
             fold_df = df[df['Fold'] == fold_id]
-            band_cols = [f'Band{i}' for i in range(1, 433)]
+            band_cols = [f'Band{i}' for i in range(7, 433)]
             X = fold_df[band_cols].to_numpy()
             # Use PixelLabel as the label (change to ImageLabel if needed)
             Y = fold_df['PixelLabel'].to_numpy()
