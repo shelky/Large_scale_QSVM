@@ -2,6 +2,7 @@ env
 output/jobs
 .cutn-qsvm
 .deep_cutn
+.qk
 qk
 
 # Ignore macOS system files
