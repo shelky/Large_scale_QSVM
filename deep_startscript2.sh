@@ -9,7 +9,7 @@
 
 # configure node and process count on DEEP
 #SBATCH --partition=dp-esb
-#SBATCH --nodes=24
+#SBATCH --nodes=20
 #SBATCH --ntasks-per-node=1
 #if needed #SBATCH --cpus-per-task=96
 #SBATCH --exclusive
@@ -49,4 +49,4 @@ source .deep_cutn/bin/activate
 #srun --partition=dp-dam python run_methane_qiskit.py
 #srun --partition=dp-dam python run_methane_bandwidth.py
 #srun --partition=dp-dam python run_methane_no_bandwidth.py
-srun --partition=dp-esb python run_methane_bandwidth_full_features.py
+srun --partition=dp-esb python run_methane_no_bandwidth_full_features.py

@@ -2,6 +2,7 @@ env
 output/jobs
 .cutn-qsvm
 .deep_cutn
+qk
 
 # Ignore macOS system files
 .DS_Store
