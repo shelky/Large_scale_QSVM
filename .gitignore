@@ -2,6 +2,7 @@ env
 output/jobs
 .cutn-qsvm
 .deep_cutn
+.juwels-booster_cutn
 .qk
 qk
 

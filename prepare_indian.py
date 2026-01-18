@@ -160,6 +160,26 @@ class prepare_indian_pines_with_splits:
 
         return(X_all, Y_all)
 
+    def prepare_classes_multiclass_fold(self, class_1: int, class_2: int, fold_id: int):
+        if(class_1 > 16 or class_2 > 16 or class_1 < 0 or class_2 < 0):
+            print('ERROR: invalid class id')
+            return
+        
+        if(class_1 == class_2):
+            print('ERROR: choose different classes ids')
+            return
+        
+        image_mask_class_1 = (self.Ys_all[fold_id] == class_1)
+        image_mask_class_2 = (self.Ys_all[fold_id] == class_2)
+
+        X_1 = self.Xs_all[fold_id][image_mask_class_1]
+        #self.Y_1 = self.Y_raw[self.image_mask_class_1]
+        Y_1 = np.zeros((X_1.shape[0],))
+        X_2 = self.Xs_all[fold_id][image_mask_class_2]
+        #self.Y_2 = self.Y_raw[self.image_mask_class_2]
+        Y_2 = np.ones((X_2.shape[0],))
+        return(X_1,Y_1,X_2,Y_2)
+
     def prepare_classes_fold(self, class_1: int, class_2: int, fold_id: int):
         if(class_1 > 16 or class_2 > 16 or class_1 < 0 or class_2 < 0):
             print('ERROR: invalid class id')
@@ -191,6 +211,34 @@ class prepare_indian_pines_with_splits:
             self.X_tests.append(np.concatenate([X_1,X_2],axis=0))
             self.Y_tests.append(np.concatenate([np.zeros((X_1.shape[0],)), np.ones((X_2.shape[0],))], axis=0))
 
+    def prepare_classes_multiclass_test(self, classes: list):
+        """Prepares multiclass test data, taking a list of class indices."""
+        if any(c > 16 or c < 0 for c in classes):
+            print('ERROR: invalid class id')
+            return
+        
+        if len(classes) != len(set(classes)):
+            print('ERROR: duplicate classes found')
+            return
+        
+        self.X_tests = []
+        self.Y_tests = []
+        
+        for fold_id in range(self.fold_id_max):
+            Xs_test_fold = []
+            Ys_test_fold = []
+            
+            for class_idx, class_id in enumerate(classes):
+                gt_mask = (self.tests_gt[fold_id] == class_id)
+                X_class = self.tests[fold_id][gt_mask]
+                Y_class = np.full((X_class.shape[0],), class_idx)
+                
+                Xs_test_fold.append(X_class)
+                Ys_test_fold.append(Y_class)
+            
+            self.X_tests.append(np.concatenate(Xs_test_fold, axis=0))
+            self.Y_tests.append(np.concatenate(Ys_test_fold, axis=0))
+
     def prepare_classes(self, class_1: int, class_2: int):
         self.Xs_1 = []
         self.Xs_2 = []
@@ -202,6 +250,34 @@ class prepare_indian_pines_with_splits:
             self.Xs_2.append(self.prepare_classes_fold(class_1=class_1, class_2=class_2, fold_id=fold_id)[2])
             self.Ys_2.append(self.prepare_classes_fold(class_1=class_1, class_2=class_2, fold_id=fold_id)[3])
 
+    def prepare_classes_multiclass(self, classes: list):
+        """Prepares multiclass data for training, taking a list of class indices."""
+        if any(c > 16 or c < 0 for c in classes):
+            print('ERROR: invalid class id')
+            return
+        
+        if len(classes) != len(set(classes)):
+            print('ERROR: duplicate classes found')
+            return
+        
+        self.Xs_multiclass = []
+        self.Ys_multiclass = []
+        
+        for fold_id in range(self.fold_id_max):
+            Xs_fold = []
+            Ys_fold = []
+            
+            for class_idx, class_id in enumerate(classes):
+                image_mask = (self.Ys_all[fold_id] == class_id)
+                X_class = self.Xs_all[fold_id][image_mask]
+                Y_class = np.full((X_class.shape[0],), class_idx)
+                
+                Xs_fold.append(X_class)
+                Ys_fold.append(Y_class)
+            
+            self.Xs_multiclass.append(np.concatenate(Xs_fold, axis=0))
+            self.Ys_multiclass.append(np.concatenate(Ys_fold, axis=0))
+
     def prepare_folds(self, n_train=20, n_val=5, n_test=50):
         self.folds = []
         for fold_id in range(self.fold_id_max):
@@ -211,6 +287,50 @@ class prepare_indian_pines_with_splits:
             Y2 = self.Ys_2[fold_id]
             X_tv = np.concatenate([X1, X2], axis=0)
             Y_tv = np.concatenate([Y1, Y2], axis=0)
+
+            # Ensure n_train + n_val does not exceed the available data
+            if n_train + n_val > X_tv.shape[0]:
+                raise ValueError(f"Requested n_train ({n_train}) + n_val ({n_val}) exceeds available data ({X_tv.shape[0]}).")
+
+            # Shuffle the data
+            rng = np.random.default_rng(seed=self.random_state)
+            indices = rng.permutation(X_tv.shape[0])
+            X_tv = X_tv[indices]
+            Y_tv = Y_tv[indices]
+
+            # Stratified train/val split
+            sss_train_val = StratifiedShuffleSplit(n_splits=1, train_size=n_train, test_size=n_val, random_state=self.random_state)
+            for train_index, val_index in sss_train_val.split(X_tv, Y_tv):
+                X_train, X_val = X_tv[train_index], X_tv[val_index]
+                y_train, y_val = Y_tv[train_index], Y_tv[val_index]
+
+            # Test split
+            X_test_full = self.X_tests[fold_id]
+            Y_test_full = self.Y_tests[fold_id]
+
+            # Ensure n_test does not exceed the available test data
+            if n_test > X_test_full.shape[0]:
+                raise ValueError(f"Requested n_test ({n_test}) exceeds available test data ({X_test_full.shape[0]}).")
+
+            # Stratified test split
+            sss_test = StratifiedShuffleSplit(n_splits=1, test_size=n_test, random_state=self.random_state)
+            for _, test_index in sss_test.split(X_test_full, Y_test_full):
+                X_test = X_test_full[test_index]
+                y_test = Y_test_full[test_index]
+
+            # Append the fold
+            self.folds.append({
+                "X_train": X_train, "Y_train": y_train,
+                "X_val": X_val, "Y_val": y_val,
+                "X_test": X_test, "Y_test": y_test
+            })
+
+    def prepare_folds_multiclass(self, n_train=20, n_val=5, n_test=50):
+        """Prepares multiclass folds for training, validation, and testing."""
+        self.folds = []
+        for fold_id in range(self.fold_id_max):
+            X_tv = self.Xs_multiclass[fold_id]
+            Y_tv = self.Ys_multiclass[fold_id]
 
             # Ensure n_train + n_val does not exceed the available data
             if n_train + n_val > X_tv.shape[0]:
@@ -296,6 +416,15 @@ class prepare_indian_pines_with_splits:
         self.prepare_classes(class_1=class_1, class_2=class_2)
         self.prepare_classes_test(class_1=class_1, class_2=class_2)
         self.prepare_folds(n_train=n_train, n_val=n_val, n_test=n_test)
+        if(order): self.order_columns_by_variance()
+        if(standardize): self.standardize()
+
+    
+
+    def prepare_dataset_multiclass(self, classes, n_train=10, n_val=10, n_test=10, order=True, standardize=True):
+        self.prepare_classes_multiclass(classes=classes)
+        self.prepare_classes_multiclass_test(classes=classes)
+        self.prepare_folds_multiclass(n_train=n_train, n_val=n_val, n_test=n_test)
         if(order): self.order_columns_by_variance()
         if(standardize): self.standardize()
 

@@ -1,6 +1,10 @@
 numpy
 seaborn
 scikit-learn
+xgboost
+imblearn
+skopt
+ipykernel
 opt-einsum
 qiskit[visualization]==1.2.4
 qiskit-aer==0.15.1
