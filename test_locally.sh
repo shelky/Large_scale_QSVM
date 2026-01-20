@@ -40,7 +40,7 @@ source .deep_cutn/bin/activate
 
 # Install required libraries (uncomment the first time)
 #pip install -r deep_requirements.txt
-pip install --ignore-installed --no-cache-dir xgboost imbalanced-learn
+#pip install --ignore-installed --no-cache-dir xgboost imbalanced-learn
 #python -m ipykernel install --user \
     #--name=deep_cutn \
     #--display-name="Python (deep_cutn - CUDA)"
@@ -56,4 +56,4 @@ pip install --ignore-installed --no-cache-dir xgboost imbalanced-learn
 #srun --partition=dp-dam python run_methane_no_bandwidth.py
 #srun --partition=dp-esb python run_methane_bandwidth_full_features.py
 #srun --partition=dp-dam python run_methane_no_bandwidth_full_features.py
-#python run_indian_multiclass.py
+python run_indian_wholemap.py

@@ -419,8 +419,6 @@ class prepare_indian_pines_with_splits:
         if(order): self.order_columns_by_variance()
         if(standardize): self.standardize()
 
-    
-
     def prepare_dataset_multiclass(self, classes, n_train=10, n_val=10, n_test=10, order=True, standardize=True):
         self.prepare_classes_multiclass(classes=classes)
         self.prepare_classes_multiclass_test(classes=classes)
@@ -430,3 +428,45 @@ class prepare_indian_pines_with_splits:
 
     def get_dataset(self):
         return(self.folds)
+    
+    def prepare_dataset_wholemap(self, classes, n_train=10, n_val=10, n_test=10, order=True, standardize=True):
+        self.prepare_classes_multiclass(classes=classes)
+        self.prepare_classes_multiclass_test(classes=classes)
+        self.prepare_folds_multiclass(n_train=n_train, n_val=n_val, n_test=n_test)
+        self.X_tests_whole = []
+        self.Y_tests_whole = []
+
+        # Read the Indian Pines data
+        Pines = scipy.io.loadmat('data/indian_pines_corrected.mat')
+        Pines_gt = scipy.io.loadmat('data/indian_pines_gt.mat')
+        X_raw = np.array(Pines['indian_pines_corrected'])
+        Y_raw = np.array(Pines_gt['indian_pines_gt'])
+        
+        # Flatten the spatial dimensions
+        X_flat = X_raw.reshape(X_raw.shape[0]*X_raw.shape[1], X_raw.shape[2])
+        Y_flat = Y_raw.reshape(Y_raw.shape[0]*Y_raw.shape[1],)
+        print("X: ", X_flat.shape, Y_flat.shape, Y_flat[:100])
+        
+        # Filter for the specified classes and remap labels
+        for fold_id in range(self.fold_id_max):
+            mask = np.isin(Y_flat, classes)
+            X_whole_fold = X_flat[mask]
+            Y_whole_fold = Y_flat[mask]
+            if fold_id == 1:
+                print("X filtered: ", X_whole_fold.shape, Y_whole_fold.shape, Y_whole_fold[:1000])
+            
+            # Remap class labels to 0, 1, 2, ... to match training labels
+            Y_remapped = np.zeros_like(Y_whole_fold)
+            for class_idx, class_id in enumerate(classes):
+                Y_remapped[Y_whole_fold == class_id] = class_idx
+            
+            self.X_tests_whole.append(X_whole_fold)
+            self.Y_tests_whole.append(Y_remapped)
+        
+        # Substituting test to previously defined splits for given classes
+        for fold_id in range(self.fold_id_max):
+            self.folds[fold_id]['X_test'] = self.X_tests_whole[fold_id]
+            self.folds[fold_id]['Y_test'] = self.Y_tests_whole[fold_id]
+
+        if(order): self.order_columns_by_variance()
+        if(standardize): self.standardize()

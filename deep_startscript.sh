@@ -5,11 +5,11 @@
 #SBATCH --account=sdlrs
 #SBATCH --output=output/jobs/job_%j.out
 #SBATCH --error=output/jobs/job_%j.err
-#SBATCH --time=20:00:00
+#SBATCH --time=16:00:00
 
 # configure node and process count on DEEP
-#SBATCH --partition=ml-gpu
-#SBATCH --nodes=2
+#SBATCH --partition=dp-dam
+#SBATCH --nodes=11
 #SBATCH --ntasks-per-node=1
 #if needed #SBATCH --cpus-per-task=96
 #SBATCH --exclusive
@@ -51,4 +51,5 @@ source .deep_cutn/bin/activate
 #srun --partition=dp-dam python run_methane_bandwidth.py
 #srun --partition=dp-dam python run_methane_no_bandwidth.py
 #srun --partition=dp-esb python run_methane_bandwidth_full_features.py
-srun --partition=ml-gpu python run_indian_multiclass.py
+#srun --partition=ml-gpu python run_indian_multiclass.py
+srun --partition=dp-dam python run_indian_wholemap.py
