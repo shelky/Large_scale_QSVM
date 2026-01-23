@@ -1,0 +1,11 @@
+numpy
+opt-einsum
+qiskit[visualization]==1.2.4
+qiskit-aer==0.15.1
+qiskit-aer-gpu==0.15.1
+cuquantum==24.08.0.2 
+cuquantum-python==24.08.0.2 
+scikit-optimize
+xgboost
+imblearn
+ipykernel

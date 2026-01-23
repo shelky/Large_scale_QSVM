@@ -1,3 +1,11 @@
+env
+output/jobs
+.cutn-qsvm
+.deep_cutn
+.juwels-booster_cutn
+.qk
+qk
+
 # Ignore macOS system files
 .DS_Store
 ._.DS_Store
