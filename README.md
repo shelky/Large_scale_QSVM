@@ -43,20 +43,3 @@ Directory `SoTA_analysis`:
 
 * `analysis_indian.ipynb`: analysis notebook for Indian Pines dataset. Produces Figs. 3-7.
 * `analysis_methane.ipynb`: analysis notebook for Metahne detection dataset. Produces Figs. 9-13.
-
-## Algorithm
-
-To update.
-
-```mermaid
-graph TD;
-    A[Indian Pines data]-->B["<u>Prepare data:</u>
-    a. Take 2 selected classes
-    b. k-fold split
-    c. Order features (decreasing variance)
-    d. Standardize data"];
-    B-->C["<u>For first n features:</u>"
-    Perform classification for all folds];
-    C-->D["Export kernel matrices"]
-    C-->E["Export confusion matrices"]
-```
